@@ -120,6 +120,8 @@ var _btn_world: Button
 var _btn_update: Button
 var _btn_sfx: Button
 var _lbl_util: Label
+var _lbl_power: Label
+var _lbl_water: Label
 var _sfx: SfxPlayer = null
 var _tax_timer: float = 0.0
 var _ghost_node: Node3D = null
@@ -211,9 +213,10 @@ func _enhance_glb_materials(node: Node) -> void:
 						if tex != null and sm.metallic < 0.35 and sm.emission_energy_multiplier <= 0.05:
 							sm.albedo_texture = tex
 							sm.uv1_triplanar = true
-							sm.uv1_scale = Vector3(1.15, 1.15, 1.15) if is_roof else Vector3(0.75, 0.75, 0.75)
-							sm.albedo_color = c.lightened(0.14)
-							sm.roughness = clampf(sm.roughness, 0.58, 0.92)
+							sm.uv1_scale = Vector3(1.15, 1.15, 1.15) if is_roof else Vector3(0.85, 0.85, 0.85)
+							var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+							sm.albedo_color = c.darkened(0.06) if lum > 0.82 else c
+							sm.roughness = clampf(sm.roughness, 0.65, 0.94)
 					mi.set_surface_override_material(s, sm)
 	for ch in node.get_children():
 		_enhance_glb_materials(ch)
@@ -381,11 +384,19 @@ func _build_mobile_hud() -> void:
 	_lbl_cash.add_theme_color_override("font_color", Color("#15803d"))
 	info_hbox.add_child(_lbl_cash)
 
-	_lbl_util = Label.new()
-	_lbl_util.text = "⚡0 💧0"
-	_lbl_util.add_theme_font_size_override("font_size", 13)
-	_lbl_util.add_theme_color_override("font_color", Color("#0369a1"))
-	info_hbox.add_child(_lbl_util)
+	info_hbox.add_child(_make_icon_rect("res://ui/icons/icon_power.png", 20))
+	_lbl_power = Label.new()
+	_lbl_power.text = "+0"
+	_lbl_power.add_theme_font_size_override("font_size", 13)
+	_lbl_power.add_theme_color_override("font_color", Color("#b45309"))
+	info_hbox.add_child(_lbl_power)
+
+	info_hbox.add_child(_make_icon_rect("res://ui/icons/icon_water.png", 20))
+	_lbl_water = Label.new()
+	_lbl_water.text = "+0"
+	_lbl_water.add_theme_font_size_override("font_size", 13)
+	_lbl_water.add_theme_color_override("font_color", Color("#0369a1"))
+	info_hbox.add_child(_lbl_water)
 
 	var top_spacer := Control.new()
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1159,11 +1170,14 @@ func _update_hud_stats() -> void:
 	_lbl_station.text = station_name
 	_lbl_pop.text = "Warga: %d" % pop
 	_lbl_cash.text = "Gratis" if free_build else "$%d" % cash
-	if _lbl_util != null:
-		var pw := int(stats.get("powerNet", 0))
-		var wt := int(stats.get("waterNet", 0))
-		_lbl_util.text = "⚡%s%d  💧%s%d" % ["+" if pw >= 0 else "", pw, "+" if wt >= 0 else "", wt]
-		_lbl_util.add_theme_color_override("font_color", Color("#f87171") if (pw < 0 or wt < 0) else Color("#93c5fd"))
+	var pw := int(stats.get("powerNet", 0))
+	var wt := int(stats.get("waterNet", 0))
+	if _lbl_power != null:
+		_lbl_power.text = "%s%d" % ["+" if pw >= 0 else "", pw]
+		_lbl_power.add_theme_color_override("font_color", Color("#dc2626") if pw < 0 else Color("#b45309"))
+	if _lbl_water != null:
+		_lbl_water.text = "%s%d" % ["+" if wt >= 0 else "", wt]
+		_lbl_water.add_theme_color_override("font_color", Color("#dc2626") if wt < 0 else Color("#0369a1"))
 	if _btn_freebuild != null:
 		_btn_freebuild.text = "Mode: Gratis" if free_build else "Mode: Ekonomi"
 	if _btn_mapsize != null:
@@ -1271,10 +1285,10 @@ func _build_ground(grid_size: int) -> void:
 		earth_mat.albedo_texture = earth_tex
 		earth_mat.uv1_triplanar = true
 		earth_mat.uv1_scale = Vector3(0.45, 0.45, 0.45)
-		earth_mat.albedo_color = Color(1.0, 0.96, 0.92)
+		earth_mat.albedo_color = Color(0.92, 0.88, 0.82)
 	else:
 		earth_mat.albedo_color = Color("#7c5e44")
-	earth_mat.roughness = 0.94
+	earth_mat.roughness = 0.95
 	base.material_override = earth_mat
 	city_root.add_child(base)
 
@@ -1288,11 +1302,11 @@ func _build_ground(grid_size: int) -> void:
 	if grass_tex != null:
 		grass_mat.albedo_texture = grass_tex
 		grass_mat.uv1_triplanar = true
-		grass_mat.uv1_scale = Vector3(0.36, 0.36, 0.36)
-		grass_mat.albedo_color = Color(1.02, 1.04, 0.96)
+		grass_mat.uv1_scale = Vector3(0.32, 0.32, 0.32)
+		grass_mat.albedo_color = Color(0.86, 0.92, 0.82)
 	else:
-		grass_mat.albedo_color = Color("#6fa85b")
-	grass_mat.roughness = 0.90
+		grass_mat.albedo_color = Color("#5f9a4b")
+	grass_mat.roughness = 0.94
 	grass.material_override = grass_mat
 	city_root.add_child(grass)
 
@@ -1300,82 +1314,136 @@ func _build_river(tiles: Array) -> void:
 	_water_mat_ref = null
 	if tiles.is_empty():
 		return
+	var river_lookup := {}
+	for cell in tiles:
+		var v: Vector2i = cell
+		river_lookup["%d,%d" % [v.x, v.y]] = true
+
 	var water_mat := StandardMaterial3D.new()
 	var water_tex := _load_tex("res://textures/water_river.png")
 	if water_tex != null:
 		water_mat.albedo_texture = water_tex
 		water_mat.uv1_triplanar = true
-		water_mat.uv1_scale = Vector3(0.55, 0.55, 0.55)
-		water_mat.albedo_color = Color(0.88, 0.97, 1.0, 0.94)
+		water_mat.uv1_scale = Vector3(0.45, 0.45, 0.45)
+		water_mat.albedo_color = Color(0.82, 0.94, 1.0, 0.94)
 	else:
 		water_mat.albedo_color = Color(0.14, 0.54, 0.82, 0.92)
-	water_mat.roughness = 0.16
-	water_mat.metallic = 0.15
+	water_mat.roughness = 0.18
+	water_mat.metallic = 0.12
 	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_water_mat_ref = water_mat
 
 	var bank_mat := StandardMaterial3D.new()
-	bank_mat.albedo_color = Color("#c8b08a")
-	bank_mat.roughness = 0.92
+	bank_mat.albedo_color = Color("#c2ab84")
+	bank_mat.roughness = 0.94
 
-	var box := BoxMesh.new()
-	box.size = Vector3(TILE_SIZE * 1.02, 0.08, TILE_SIZE * 1.02)
-	var bank_box := BoxMesh.new()
-	bank_box.size = Vector3(TILE_SIZE * 1.08, 0.04, TILE_SIZE * 1.08)
+	var water_box := BoxMesh.new()
+	water_box.size = Vector3(TILE_SIZE * 1.02, 0.07, TILE_SIZE * 1.02)
+	var bank_edge_h := BoxMesh.new()
+	bank_edge_h.size = Vector3(TILE_SIZE * 1.06, 0.06, 0.16)
+	var bank_edge_v := BoxMesh.new()
+	bank_edge_v.size = Vector3(0.16, 0.06, TILE_SIZE * 1.06)
+
 	for cell in tiles:
 		var v: Vector2i = cell
 		var cx := (v.x + 0.5) * TILE_SIZE
 		var cz := (v.y + 0.5) * TILE_SIZE
-		var b := MeshInstance3D.new()
-		b.mesh = bank_box
-		b.material_override = bank_mat
-		b.position = Vector3(cx, 0.005, cz)
-		city_root.add_child(b)
 		var m := MeshInstance3D.new()
-		m.mesh = box
+		m.mesh = water_box
 		m.material_override = water_mat
-		m.position = Vector3(cx, 0.03, cz)
+		m.position = Vector3(cx, 0.032, cz)
 		city_root.add_child(m)
 
+		# Tepi tanah sungai HANYA di sisi luar (tidak memotong di dalam air!)
+		var half := TILE_SIZE * 0.5
+		if not river_lookup.has("%d,%d" % [v.x, v.y - 1]):
+			var bn := MeshInstance3D.new()
+			bn.mesh = bank_edge_h
+			bn.material_override = bank_mat
+			bn.position = Vector3(cx, 0.025, cz - half)
+			city_root.add_child(bn)
+		if not river_lookup.has("%d,%d" % [v.x, v.y + 1]):
+			var bs := MeshInstance3D.new()
+			bs.mesh = bank_edge_h
+			bs.material_override = bank_mat
+			bs.position = Vector3(cx, 0.025, cz + half)
+			city_root.add_child(bs)
+		if not river_lookup.has("%d,%d" % [v.x - 1, v.y]):
+			var bw := MeshInstance3D.new()
+			bw.mesh = bank_edge_v
+			bw.material_override = bank_mat
+			bw.position = Vector3(cx - half, 0.025, cz)
+			city_root.add_child(bw)
+		if not river_lookup.has("%d,%d" % [v.x + 1, v.y]):
+			var be := MeshInstance3D.new()
+			be.mesh = bank_edge_v
+			be.material_override = bank_mat
+			be.position = Vector3(cx + half, 0.025, cz)
+			city_root.add_child(be)
+
 func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictionary) -> void:
+	if road_tiles.is_empty():
+		return
+	var road_lookup := {}
+	for pt in road_tiles:
+		if pt is Array and pt.size() >= 2:
+			road_lookup["%d,%d" % [int(pt[0]), int(pt[1])]] = true
+
 	var asphalt_mat := StandardMaterial3D.new()
 	var asphalt_tex := _load_tex("res://textures/asphalt_road.png")
 	if asphalt_tex != null:
 		asphalt_mat.albedo_texture = asphalt_tex
 		asphalt_mat.uv1_triplanar = true
-		asphalt_mat.uv1_scale = Vector3(0.55, 0.55, 0.55)
-		asphalt_mat.albedo_color = Color(0.95, 0.96, 0.98)
+		asphalt_mat.uv1_scale = Vector3(0.5, 0.5, 0.5)
+		asphalt_mat.albedo_color = Color(0.92, 0.94, 0.98)
 	else:
 		asphalt_mat.albedo_color = Color("#374151")
-	asphalt_mat.roughness = 0.86
+	asphalt_mat.roughness = 0.88
 
 	var curb_mat := StandardMaterial3D.new()
-	var wall_tex := _load_tex("res://textures/wall_plaster.png")
-	if wall_tex != null:
-		curb_mat.albedo_texture = wall_tex
-		curb_mat.uv1_triplanar = true
-		curb_mat.uv1_scale = Vector3(0.9, 0.9, 0.9)
-	curb_mat.albedo_color = Color("#dfd6c5")
-	curb_mat.roughness = 0.88
+	curb_mat.albedo_color = Color("#d8d0c2")
+	curb_mat.roughness = 0.90
 
 	var bridge_mat := StandardMaterial3D.new()
-	if wall_tex != null:
-		bridge_mat.albedo_texture = wall_tex
-		bridge_mat.uv1_triplanar = true
-		bridge_mat.uv1_scale = Vector3(0.7, 0.7, 0.7)
-	bridge_mat.albedo_color = Color("#cbd5e1")
-	bridge_mat.roughness = 0.74
+	bridge_mat.albedo_color = Color("#b8c2ce")
+	bridge_mat.roughness = 0.78
+
+	var rail_guard_mat := StandardMaterial3D.new()
+	rail_guard_mat.albedo_color = Color("#e2e8f0")
+	rail_guard_mat.roughness = 0.65
+
+	var mk_mat := StandardMaterial3D.new()
+	mk_mat.albedo_color = Color("#fde047")
+	mk_mat.roughness = 0.6
+
+	var w_asphalt := TILE_SIZE * 0.72
+	var arm_len := (TILE_SIZE - w_asphalt) * 0.5 + 0.04
+	var arm_off := (w_asphalt + arm_len) * 0.5 - 0.02
 
 	var curb_box := BoxMesh.new()
-	curb_box.size = Vector3(TILE_SIZE * 1.0, 0.055, TILE_SIZE * 1.0)
-	var road_box := BoxMesh.new()
-	road_box.size = Vector3(TILE_SIZE * 0.82, 0.075, TILE_SIZE * 0.82)
-	var bridge_box := BoxMesh.new()
-	bridge_box.size = Vector3(TILE_SIZE * 1.0, 0.18, TILE_SIZE * 1.0)
-	var mk_box := BoxMesh.new()
-	mk_box.size = Vector3(0.22, 0.02, 0.22)
-	var mk_mat := StandardMaterial3D.new()
-	mk_mat.albedo_color = Color("#fef08a")
+	curb_box.size = Vector3(TILE_SIZE * 1.0, 0.045, TILE_SIZE * 1.0)
+	var center_box := BoxMesh.new()
+	center_box.size = Vector3(w_asphalt, 0.072, w_asphalt)
+	var arm_ns_box := BoxMesh.new()
+	arm_ns_box.size = Vector3(w_asphalt, 0.072, arm_len)
+	var arm_ew_box := BoxMesh.new()
+	arm_ew_box.size = Vector3(arm_len, 0.072, w_asphalt)
+
+	var bridge_deck := BoxMesh.new()
+	bridge_deck.size = Vector3(TILE_SIZE * 1.02, 0.14, TILE_SIZE * 1.02)
+	var bridge_asphalt := BoxMesh.new()
+	bridge_asphalt.size = Vector3(TILE_SIZE * 1.02, 0.03, w_asphalt)
+	var bridge_asphalt_v := BoxMesh.new()
+	bridge_asphalt_v.size = Vector3(w_asphalt, 0.03, TILE_SIZE * 1.02)
+	var guard_h := BoxMesh.new()
+	guard_h.size = Vector3(TILE_SIZE * 1.02, 0.18, 0.09)
+	var guard_v := BoxMesh.new()
+	guard_v.size = Vector3(0.09, 0.18, TILE_SIZE * 1.02)
+
+	var dash_ns := BoxMesh.new()
+	dash_ns.size = Vector3(0.08, 0.014, 0.42)
+	var dash_ew := BoxMesh.new()
+	dash_ew.size = Vector3(0.42, 0.014, 0.08)
 
 	for pt in road_tiles:
 		if not (pt is Array and pt.size() >= 2):
@@ -1386,22 +1454,96 @@ func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictiona
 		var is_bridge := bridge_set.has(key) or river_set.has(key)
 		var cx := (gx + 0.5) * TILE_SIZE
 		var cz := (gy + 0.5) * TILE_SIZE
-		if not is_bridge:
+
+		var has_n := road_lookup.has("%d,%d" % [gx, gy - 1])
+		var has_s := road_lookup.has("%d,%d" % [gx, gy + 1])
+		var has_w := road_lookup.has("%d,%d" % [gx - 1, gy])
+		var has_e := road_lookup.has("%d,%d" % [gx + 1, gy])
+		var deg := int(has_n) + int(has_s) + int(has_w) + int(has_e)
+
+		if is_bridge:
+			var deck := MeshInstance3D.new()
+			deck.mesh = bridge_deck
+			deck.material_override = bridge_mat
+			deck.position = Vector3(cx, 0.10, cz)
+			city_root.add_child(deck)
+			var is_ew := (has_w or has_e) and not (has_n or has_s)
+			var ba := MeshInstance3D.new()
+			ba.mesh = bridge_asphalt if is_ew else bridge_asphalt_v
+			ba.material_override = asphalt_mat
+			ba.position = Vector3(cx, 0.175, cz)
+			city_root.add_child(ba)
+			# Pagar kiri-kanan jembatan
+			var goff := TILE_SIZE * 0.44
+			for side in [-goff, goff]:
+				var gd := MeshInstance3D.new()
+				gd.mesh = guard_h if is_ew else guard_v
+				gd.material_override = rail_guard_mat
+				gd.position = Vector3(cx, 0.24, cz + side) if is_ew else Vector3(cx + side, 0.24, cz)
+				city_root.add_child(gd)
+			var mk := MeshInstance3D.new()
+			mk.mesh = dash_ew if is_ew else dash_ns
+			mk.material_override = mk_mat
+			mk.position = Vector3(cx, 0.195, cz)
+			city_root.add_child(mk)
+		else:
+			# Trotoar luar + Aspal menyambung mulus ke semua tetangga jalan!
 			var curb := MeshInstance3D.new()
 			curb.mesh = curb_box
 			curb.material_override = curb_mat
-			curb.position = Vector3(cx, 0.025, cz)
+			curb.position = Vector3(cx, 0.022, cz)
 			city_root.add_child(curb)
-		var m := MeshInstance3D.new()
-		m.mesh = bridge_box if is_bridge else road_box
-		m.material_override = bridge_mat if is_bridge else asphalt_mat
-		m.position = Vector3(cx, 0.12 if is_bridge else 0.042, cz)
-		city_root.add_child(m)
-		var mk := MeshInstance3D.new()
-		mk.mesh = mk_box
-		mk.material_override = mk_mat
-		mk.position = Vector3(cx, 0.22 if is_bridge else 0.088, cz)
-		city_root.add_child(mk)
+
+			var mid := MeshInstance3D.new()
+			mid.mesh = center_box
+			mid.material_override = asphalt_mat
+			mid.position = Vector3(cx, 0.044, cz)
+			city_root.add_child(mid)
+
+			if has_n:
+				var an := MeshInstance3D.new()
+				an.mesh = arm_ns_box
+				an.material_override = asphalt_mat
+				an.position = Vector3(cx, 0.044, cz - arm_off)
+				city_root.add_child(an)
+			if has_s:
+				var as_m := MeshInstance3D.new()
+				as_m.mesh = arm_ns_box
+				as_m.material_override = asphalt_mat
+				as_m.position = Vector3(cx, 0.044, cz + arm_off)
+				city_root.add_child(as_m)
+			if has_w:
+				var aw := MeshInstance3D.new()
+				aw.mesh = arm_ew_box
+				aw.material_override = asphalt_mat
+				aw.position = Vector3(cx - arm_off, 0.044, cz)
+				city_root.add_child(aw)
+			if has_e:
+				var ae := MeshInstance3D.new()
+				ae.mesh = arm_ew_box
+				ae.material_override = asphalt_mat
+				ae.position = Vector3(cx + arm_off, 0.044, cz)
+				city_root.add_child(ae)
+
+			# Marka garis putus-putus hanya di ruas lurus (bersih di perempatan/tikungan)
+			if (has_n or has_s) and not (has_w or has_e):
+				var mk := MeshInstance3D.new()
+				mk.mesh = dash_ns
+				mk.material_override = mk_mat
+				mk.position = Vector3(cx, 0.084, cz)
+				city_root.add_child(mk)
+			elif (has_w or has_e) and not (has_n or has_s):
+				var mk := MeshInstance3D.new()
+				mk.mesh = dash_ew
+				mk.material_override = mk_mat
+				mk.position = Vector3(cx, 0.084, cz)
+				city_root.add_child(mk)
+			elif deg == 0:
+				var mk := MeshInstance3D.new()
+				mk.mesh = dash_ns
+				mk.material_override = mk_mat
+				mk.position = Vector3(cx, 0.084, cz)
+				city_root.add_child(mk)
 
 func _build_main_railway(grid_size: int, track_col: int) -> void:
 	var ballast_mat := StandardMaterial3D.new()
@@ -1409,58 +1551,128 @@ func _build_main_railway(grid_size: int, track_col: int) -> void:
 	if bal_tex != null:
 		ballast_mat.albedo_texture = bal_tex
 		ballast_mat.uv1_triplanar = true
-		ballast_mat.uv1_scale = Vector3(0.65, 0.65, 0.65)
-		ballast_mat.albedo_color = Color(0.98, 0.96, 0.92)
+		ballast_mat.uv1_scale = Vector3(0.7, 0.7, 0.7)
+		ballast_mat.albedo_color = Color(0.92, 0.90, 0.86)
 	else:
 		ballast_mat.albedo_color = Color("#8d877f")
-	ballast_mat.roughness = 0.94
+	ballast_mat.roughness = 0.95
+
+	var tie_mat := StandardMaterial3D.new()
+	tie_mat.albedo_color = Color("#6d4c41")
+	tie_mat.roughness = 0.90
 
 	var steel_mat := StandardMaterial3D.new()
 	steel_mat.albedo_color = Color("#cbd5e1")
-	steel_mat.metallic = 0.75
-	steel_mat.roughness = 0.3
+	steel_mat.metallic = 0.72
+	steel_mat.roughness = 0.28
 
 	var length_world := grid_size * TILE_SIZE
 	var cx := (track_col + 0.5) * TILE_SIZE
 
 	var ballast := MeshInstance3D.new()
 	var bbox := BoxMesh.new()
-	bbox.size = Vector3(TILE_SIZE * 0.90, 0.12, length_world)
+	bbox.size = Vector3(TILE_SIZE * 0.76, 0.08, length_world)
 	ballast.mesh = bbox
 	ballast.material_override = ballast_mat
-	ballast.position = Vector3(cx, 0.06, length_world * 0.5)
+	ballast.position = Vector3(cx, 0.04, length_world * 0.5)
 	city_root.add_child(ballast)
 
-	for side in [-0.22, 0.22]:
+	# Bantalan kayu 3D melintang rapi untuk 1 jalur rel tunggal
+	var tie_box := BoxMesh.new()
+	tie_box.size = Vector3(0.72, 0.04, 0.14)
+	var z_pos := 0.22
+	while z_pos < length_world:
+		var tie := MeshInstance3D.new()
+		tie.mesh = tie_box
+		tie.material_override = tie_mat
+		tie.position = Vector3(cx, 0.095, z_pos)
+		city_root.add_child(tie)
+		z_pos += 0.42
+
+	# 2 batang rel baja (= 1 jalur rel kereta tunggal!)
+	for side in [-0.23, 0.23]:
 		var rail := MeshInstance3D.new()
 		var rbox := BoxMesh.new()
-		rbox.size = Vector3(0.06, 0.06, length_world)
+		rbox.size = Vector3(0.06, 0.055, length_world)
 		rail.mesh = rbox
 		rail.material_override = steel_mat
-		rail.position = Vector3(cx + side, 0.14, length_world * 0.5)
+		rail.position = Vector3(cx + side, 0.135, length_world * 0.5)
 		city_root.add_child(rail)
 
 func _build_custom_rails(rail_tiles: Array) -> void:
 	if rail_tiles.is_empty():
 		return
-	var mat := StandardMaterial3D.new()
-	var bal_tex := _load_tex("res://textures/rail_ballast.png")
-	if bal_tex != null:
-		mat.albedo_texture = bal_tex
-		mat.uv1_triplanar = true
-		mat.uv1_scale = Vector3(0.65, 0.65, 0.65)
-	else:
-		mat.albedo_color = Color("#6d6a65")
-	mat.roughness = 0.9
-	var box := BoxMesh.new()
-	box.size = Vector3(TILE_SIZE * 0.80, 0.1, TILE_SIZE * 0.80)
+	var track_col := int(_city_data.get("trackCol", 8))
+	var rail_lookup := {}
 	for pt in rail_tiles:
 		if pt is Array and pt.size() >= 2:
-			var m := MeshInstance3D.new()
-			m.mesh = box
-			m.material_override = mat
-			m.position = Vector3((int(pt[0]) + 0.5) * TILE_SIZE, 0.07, (int(pt[1]) + 0.5) * TILE_SIZE)
-			city_root.add_child(m)
+			rail_lookup["%d,%d" % [int(pt[0]), int(pt[1])]] = true
+
+	var bal_mat := StandardMaterial3D.new()
+	var bal_tex := _load_tex("res://textures/rail_ballast.png")
+	if bal_tex != null:
+		bal_mat.albedo_texture = bal_tex
+		bal_mat.uv1_triplanar = true
+		bal_mat.uv1_scale = Vector3(0.7, 0.7, 0.7)
+		bal_mat.albedo_color = Color(0.92, 0.90, 0.86)
+	else:
+		bal_mat.albedo_color = Color("#8d877f")
+	bal_mat.roughness = 0.95
+
+	var tie_mat := StandardMaterial3D.new()
+	tie_mat.albedo_color = Color("#6d4c41")
+	tie_mat.roughness = 0.90
+
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color("#cbd5e1")
+	steel_mat.metallic = 0.72
+	steel_mat.roughness = 0.28
+
+	var bal_box := BoxMesh.new()
+	bal_box.size = Vector3(TILE_SIZE * 0.76, 0.08, TILE_SIZE * 1.02)
+	var bal_box_ew := BoxMesh.new()
+	bal_box_ew.size = Vector3(TILE_SIZE * 1.02, 0.08, TILE_SIZE * 0.76)
+	var tie_ns := BoxMesh.new()
+	tie_ns.size = Vector3(0.72, 0.04, 0.14)
+	var tie_ew := BoxMesh.new()
+	tie_ew.size = Vector3(0.14, 0.04, 0.72)
+	var rail_ns := BoxMesh.new()
+	rail_ns.size = Vector3(0.06, 0.055, TILE_SIZE * 1.02)
+	var rail_ew := BoxMesh.new()
+	rail_ew.size = Vector3(TILE_SIZE * 1.02, 0.055, 0.06)
+
+	for pt in rail_tiles:
+		if not (pt is Array and pt.size() >= 2):
+			continue
+		var gx := int(pt[0])
+		var gy := int(pt[1])
+		var cx := (gx + 0.5) * TILE_SIZE
+		var cz := (gy + 0.5) * TILE_SIZE
+		var has_w := rail_lookup.has("%d,%d" % [gx - 1, gy]) or (gx - 1 == track_col)
+		var has_e := rail_lookup.has("%d,%d" % [gx + 1, gy]) or (gx + 1 == track_col)
+		var has_n := rail_lookup.has("%d,%d" % [gx, gy - 1])
+		var has_s := rail_lookup.has("%d,%d" % [gx, gy + 1])
+		var is_ew := (has_w or has_e) and not (has_n or has_s)
+
+		var b := MeshInstance3D.new()
+		b.mesh = bal_box_ew if is_ew else bal_box
+		b.material_override = bal_mat
+		b.position = Vector3(cx, 0.04, cz)
+		city_root.add_child(b)
+
+		for off in [-0.62, -0.20, 0.20, 0.62]:
+			var t := MeshInstance3D.new()
+			t.mesh = tie_ew if is_ew else tie_ns
+			t.material_override = tie_mat
+			t.position = Vector3(cx + off, 0.095, cz) if is_ew else Vector3(cx, 0.095, cz + off)
+			city_root.add_child(t)
+
+		for side in [-0.23, 0.23]:
+			var r := MeshInstance3D.new()
+			r.mesh = rail_ew if is_ew else rail_ns
+			r.material_override = steel_mat
+			r.position = Vector3(cx, 0.135, cz + side) if is_ew else Vector3(cx + side, 0.135, cz)
+			city_root.add_child(r)
 
 func _build_station(rect: Dictionary, is_indo: bool) -> void:
 	var sx := float(rect.get("x", 6))
