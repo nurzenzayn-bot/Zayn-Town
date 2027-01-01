@@ -1,16 +1,34 @@
 extends Node3D
 class_name CityLoader
 
-## Zayn Town — Memuat cetak biru JSON `moyori-godot4-v1` langsung menjadi kota 3D.
-## Untuk memakai aset 3D kustom (.glb/.tscn), cukup daftarkan ID bangunan di CUSTOM_SCENES di bawah.
+## Zayn Town — Full Playable Mobile-First 3D City Builder.
+## Mendukung: Bangun 3D (tap), Kuas Jalan/Rel/Sungai/Hutan, Info & Upgrade Lv.1-5,
+## Hapus, Simpan/Muat lokal Android, Impor JSON moyori-godot4-v1, Mode Siang/Malam,
+## dan In-App Update langsung dari GitHub.
 
 const TILE_SIZE: float = 1.6
 const DEFAULT_BLUEPRINT_PATH: String = "res://data/sample_city_godot4.json"
+const LOCAL_SAVE_PATH: String = "user://moyori_city_save.json"
 
-## Contoh pemetaan aset 3D kustom:
+## Untuk pakai model 3D kustom (.glb/.tscn), daftarkan ID bangunan di sini:
 ## "warteg": "res://models/warteg.glb",
-## "masjid": "res://models/masjid.glb",
 const CUSTOM_SCENES: Dictionary = {}
+
+## Katalog bangunan siap bangun langsung di Android 3D
+const CATALOG: Array = [
+	{"id": "warteg", "name": "Warteg", "w": 1, "h": 1, "cost": 120, "pop": 14, "heightZ": 14, "colorRoof": "#0284c7", "colorWall": "#fef3c7"},
+	{"id": "minimarket", "name": "Minimarket", "w": 1, "h": 1, "cost": 160, "pop": 18, "heightZ": 15, "colorRoof": "#dc2626", "colorWall": "#eff6ff"},
+	{"id": "zone_res", "name": "Perumahan", "w": 2, "h": 2, "cost": 220, "pop": 55, "heightZ": 22, "colorRoof": "#ea580c", "colorWall": "#fff7ed"},
+	{"id": "zone_com", "name": "Ruko Niaga", "w": 2, "h": 2, "cost": 280, "pop": 45, "heightZ": 26, "colorRoof": "#2563eb", "colorWall": "#e0f2fe"},
+	{"id": "masjid", "name": "Masjid", "w": 2, "h": 2, "cost": 320, "pop": 30, "heightZ": 24, "colorRoof": "#15803d", "colorWall": "#f8fafc"},
+	{"id": "hospital", "name": "RS Kota", "w": 2, "h": 2, "cost": 450, "pop": 40, "heightZ": 28, "colorRoof": "#ef4444", "colorWall": "#ffffff"},
+	{"id": "skyscraper", "name": "Menara", "w": 2, "h": 2, "cost": 650, "pop": 120, "heightZ": 52, "colorRoof": "#1e3a8a", "colorWall": "#cbd5e1"},
+	{"id": "powerplant", "name": "Surya", "w": 2, "h": 1, "cost": 300, "pop": 8, "heightZ": 14, "colorRoof": "#eab308", "colorWall": "#fef9c3"},
+	{"id": "watertower", "name": "Menara Air", "w": 1, "h": 1, "cost": 200, "pop": 6, "heightZ": 22, "colorRoof": "#0284c7", "colorWall": "#e2e8f0"},
+	{"id": "firestation", "name": "Damkar", "w": 2, "h": 1, "cost": 340, "pop": 12, "heightZ": 18, "colorRoof": "#b91c1c", "colorWall": "#fee2e2"},
+	{"id": "substation", "name": "St. Cabang", "w": 2, "h": 1, "cost": 380, "pop": 35, "heightZ": 16, "colorRoof": "#b71c1c", "colorWall": "#f1f5f9"},
+	{"id": "park", "name": "Taman", "w": 1, "h": 1, "cost": 90, "pop": 10, "heightZ": 8, "colorRoof": "#22c55e", "colorWall": "#dcfce7"},
+]
 
 @export var camera_rig_path: NodePath
 @export var sun_light_path: NodePath
@@ -18,14 +36,8 @@ const CUSTOM_SCENES: Dictionary = {}
 @export var updater_path: NodePath
 
 @onready var city_root: Node3D = $CityRoot
-@onready var hud_title: Label = $HUD/TopBar/HBox/TitleLabel
-@onready var hud_stats: Label = $HUD/TopBar/HBox/StatsLabel
+@onready var hud_layer: CanvasLayer = $HUD
 @onready var file_dialog: FileDialog = $HUD/FileDialog
-@onready var btn_import: Button = $HUD/TopBar/HBox/ImportButton
-@onready var btn_follow: Button = $HUD/TopBar/HBox/FollowButton
-@onready var btn_night: Button = $HUD/TopBar/HBox/NightButton
-@onready var btn_reset: Button = $HUD/TopBar/HBox/ResetButton
-@onready var btn_update: Button = $HUD/TopBar/HBox/UpdateButton
 
 @onready var update_overlay: ColorRect = $HUD/UpdateOverlay
 @onready var update_info_label: Label = $HUD/UpdateOverlay/Center/Panel/Margin/VBox/InfoLabel
@@ -44,9 +56,45 @@ var _sun_light: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
 var _updater: GitHubUpdater = null
 var _active_train: TrainController = null
-var _current_grid_size: int = 16
-var _is_night: bool = false
+var _window_mats: Array = []
 var _update_downloaded_this_session: bool = false
+
+# State kota aktif (bisa diedit langsung + disimpan)
+var _city_data: Dictionary = {}
+var _grid_size: int = 18
+var _is_night: bool = false
+
+# State alat & HUD kontekstual
+var _active_tool: String = "build" # "build", "road", "pan", "info", "erase"
+var _road_brush: String = "road"   # "road", "rail", "river", "tree"
+var _selected_catalog_idx: int = 0
+var _selected_building_idx: int = -1
+
+# Node UI yang dibangun bersih secara prosedural
+var _lbl_station: Label
+var _lbl_pop: Label
+var _lbl_cash: Label
+var _lbl_toast: Label
+var _toast_timer: float = 0.0
+
+var _dock_buttons: Dictionary = {}
+var _sub_build_panel: PanelContainer
+var _sub_road_panel: PanelContainer
+var _sub_world_panel: PanelContainer
+var _inspector_panel: PanelContainer
+var _lbl_insp_title: Label
+var _lbl_insp_meta: Label
+var _btn_insp_upgrade: Button
+var _btn_follow: Button
+var _btn_night: Button
+var _btn_freebuild: Button
+var _btn_world: Button
+var _btn_update: Button
+var _build_item_buttons: Array = []
+var _road_brush_buttons: Dictionary = {}
+
+# Cursor 3D highlight
+var _cursor_mesh: MeshInstance3D = null
 
 func _ready() -> void:
 	if not camera_rig_path.is_empty():
@@ -58,176 +106,831 @@ func _ready() -> void:
 	if not updater_path.is_empty():
 		_updater = get_node(updater_path) as GitHubUpdater
 
-	btn_import.pressed.connect(_on_import_pressed)
-	btn_follow.pressed.connect(_on_follow_pressed)
-	btn_night.pressed.connect(_on_night_pressed)
-	btn_reset.pressed.connect(_on_reset_pressed)
-	btn_update.pressed.connect(_on_update_button_pressed)
-	file_dialog.file_selected.connect(_on_json_file_selected)
+	if _camera_rig != null:
+		_camera_rig.map_tapped.connect(_on_map_tapped)
+	if file_dialog != null:
+		file_dialog.file_selected.connect(_on_json_file_selected)
 
-	btn_download_update.pressed.connect(_on_download_update_pressed)
-	btn_apply_update.pressed.connect(_on_apply_update_pressed)
-	btn_recheck_update.pressed.connect(_on_recheck_update_pressed)
-	btn_open_folder.pressed.connect(_on_open_folder_pressed)
-	btn_open_github.pressed.connect(_on_open_github_pressed)
-	btn_close_update.pressed.connect(_on_close_update_pressed)
+	_build_mobile_hud()
+	_create_cursor_mesh()
+	_wire_updater_ui()
 
-	if _updater != null:
-		_updater.check_started.connect(_on_updater_check_started)
-		_updater.check_completed.connect(_on_updater_check_completed)
-		_updater.check_failed.connect(_on_updater_check_failed)
-		_updater.download_started.connect(_on_updater_download_started)
-		_updater.download_progress.connect(_on_updater_download_progress)
-		_updater.download_completed.connect(_on_updater_download_completed)
-		_updater.download_failed.connect(_on_updater_download_failed)
-		update_info_label.text = "Repo: %s (branch: %s)  |  v%s" % [
-			_updater.get_repo_slug(),
-			_updater.github_branch,
-			_updater.get_app_version()
-		]
+	# Muat save lokal jika ada, lalu cek blueprint update terbaru, atau kota contoh
+	if FileAccess.file_exists(LOCAL_SAVE_PATH):
+		load_city_from_file(LOCAL_SAVE_PATH)
+	else:
+		var bp_path: String = DEFAULT_BLUEPRINT_PATH
+		if _updater != null:
+			var updated_bp: String = _updater.get_extracted_file_path("data/sample_city_godot4.json")
+			if not updated_bp.is_empty():
+				bp_path = updated_bp
+		load_city_from_file(bp_path)
 
-	var blueprint_path: String = DEFAULT_BLUEPRINT_PATH
-	if _updater != null:
-		var updated_bp: String = _updater.get_extracted_file_path("data/sample_city_godot4.json")
-		if not updated_bp.is_empty():
-			blueprint_path = updated_bp
-	load_city_from_file(blueprint_path)
+func _process(delta: float) -> void:
+	if _toast_timer > 0.0:
+		_toast_timer -= delta
+		if _toast_timer <= 0.0 and _lbl_toast != null:
+			_lbl_toast.visible = false
 
-func _on_import_pressed() -> void:
-	file_dialog.popup_centered_ratio(0.65)
+# ============================================================================
+# MODERN MOBILE-FIRST POCKET CITY HUD (Safe Area + Floating Pills + Context Dock)
+# ============================================================================
+func _make_pill_style(bg: Color, radius: int = 16, border_col: Color = Color(1, 1, 1, 0.14), border_w: int = 1) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.corner_radius_top_left = radius
+	sb.corner_radius_top_right = radius
+	sb.corner_radius_bottom_left = radius
+	sb.corner_radius_bottom_right = radius
+	sb.border_width_left = border_w
+	sb.border_width_top = border_w
+	sb.border_width_right = border_w
+	sb.border_width_bottom = border_w
+	sb.border_color = border_col
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	sb.shadow_color = Color(0, 0, 0, 0.25)
+	sb.shadow_size = 6
+	return sb
+
+func _style_button(btn: Button, active: bool = false, accent: Color = Color("#2563eb")) -> void:
+	var normal_bg := accent if active else Color(0.14, 0.18, 0.25, 0.92)
+	var hover_bg := accent.lightened(0.12) if active else Color(0.20, 0.25, 0.34, 0.96)
+	var pressed_bg := accent.darkened(0.12) if active else Color(0.10, 0.14, 0.20, 0.98)
+	btn.add_theme_stylebox_override("normal", _make_pill_style(normal_bg, 12, Color(1, 1, 1, 0.25 if active else 0.10)))
+	btn.add_theme_stylebox_override("hover", _make_pill_style(hover_bg, 12, Color(1, 1, 1, 0.3)))
+	btn.add_theme_stylebox_override("pressed", _make_pill_style(pressed_bg, 12, Color(1, 1, 1, 0.3)))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_font_size_override("font_size", 15)
+
+func _build_mobile_hud() -> void:
+	# Bersihkan node lama kecuali FileDialog dan UpdateOverlay
+	for c in hud_layer.get_children():
+		if c != file_dialog and c != update_overlay:
+			c.queue_free()
+
+	var root := Control.new()
+	root.name = "HUDRoot"
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(root)
+	if update_overlay != null:
+		hud_layer.move_child(update_overlay, hud_layer.get_child_count() - 1)
+
+	# --- TOP BAR (Floating safe-area margin) ---
+	var top_margin := MarginContainer.new()
+	top_margin.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top_margin.add_theme_constant_override("margin_left", 18)
+	top_margin.add_theme_constant_override("margin_right", 18)
+	top_margin.add_theme_constant_override("margin_top", 14)
+	top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top_margin)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_margin.add_child(top_row)
+
+	# Pill info kiri
+	var info_pill := PanelContainer.new()
+	info_pill.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.88), 16))
+	top_row.add_child(info_pill)
+
+	var info_hbox := HBoxContainer.new()
+	info_hbox.add_theme_constant_override("separation", 14)
+	info_pill.add_child(info_hbox)
+
+	_lbl_station = Label.new()
+	_lbl_station.text = "Zayn Town"
+	_lbl_station.add_theme_font_size_override("font_size", 16)
+	_lbl_station.add_theme_color_override("font_color", Color("#fef08a"))
+	info_hbox.add_child(_lbl_station)
+
+	_lbl_pop = Label.new()
+	_lbl_pop.text = "Pop: 0"
+	_lbl_pop.add_theme_font_size_override("font_size", 15)
+	_lbl_pop.add_theme_color_override("font_color", Color("#e2e8f0"))
+	info_hbox.add_child(_lbl_pop)
+
+	_lbl_cash = Label.new()
+	_lbl_cash.text = "$0"
+	_lbl_cash.add_theme_font_size_override("font_size", 15)
+	_lbl_cash.add_theme_color_override("font_color", Color("#86efac"))
+	info_hbox.add_child(_lbl_cash)
+
+	# Spacer tengah (biar bisa di-tap ke map)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(spacer)
+
+	# Tombol Putar Kamera & Menu Dunia di kanan atas
+	var btn_rot := Button.new()
+	btn_rot.text = "Putar 45°"
+	btn_rot.custom_minimum_size = Vector2(92, 42)
+	_style_button(btn_rot, false)
+	btn_rot.pressed.connect(func():
+		if _camera_rig != null:
+			_camera_rig.rotate_step(45.0)
+	)
+	top_row.add_child(btn_rot)
+
+	_btn_world = Button.new()
+	_btn_world.text = "Menu Dunia"
+	_btn_world.custom_minimum_size = Vector2(114, 42)
+	_style_button(_btn_world, false, Color("#0f766e"))
+	_btn_world.pressed.connect(_toggle_world_menu)
+	top_row.add_child(_btn_world)
+
+	# --- TOAST NOTIFIKASI TENGAH ATAS ---
+	_lbl_toast = Label.new()
+	_lbl_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_lbl_toast.offset_top = 72
+	_lbl_toast.offset_left = -220
+	_lbl_toast.offset_right = 220
+	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_toast.add_theme_font_size_override("font_size", 15)
+	_lbl_toast.add_theme_color_override("font_color", Color.WHITE)
+	_lbl_toast.add_theme_stylebox_override("normal", _make_pill_style(Color(0.08, 0.12, 0.18, 0.92), 14))
+	_lbl_toast.visible = false
+	_lbl_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_lbl_toast)
+
+	# --- MENU DUNIA (Popover kanan atas) ---
+	_sub_world_panel = PanelContainer.new()
+	_sub_world_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_sub_world_panel.offset_top = 68
+	_sub_world_panel.offset_right = -18
+	_sub_world_panel.offset_left = -235
+	_sub_world_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.94), 16))
+	_sub_world_panel.visible = false
+	root.add_child(_sub_world_panel)
+
+	var world_vbox := VBoxContainer.new()
+	world_vbox.add_theme_constant_override("separation", 8)
+	_sub_world_panel.add_child(world_vbox)
+
+	var btn_save := Button.new()
+	btn_save.text = "Simpan Kota"
+	_style_button(btn_save, true, Color("#15803d"))
+	btn_save.pressed.connect(_save_city_local)
+	world_vbox.add_child(btn_save)
+
+	var btn_import := Button.new()
+	btn_import.text = "Impor JSON HTML"
+	_style_button(btn_import)
+	btn_import.pressed.connect(func():
+		_sub_world_panel.visible = false
+		file_dialog.popup_centered_ratio(0.75)
+	)
+	world_vbox.add_child(btn_import)
+
+	_btn_freebuild = Button.new()
+	_btn_freebuild.text = "Mode: Gratis"
+	_style_button(_btn_freebuild)
+	_btn_freebuild.pressed.connect(_toggle_freebuild)
+	world_vbox.add_child(_btn_freebuild)
+
+	_btn_follow = Button.new()
+	_btn_follow.text = "Tur Kereta"
+	_style_button(_btn_follow)
+	_btn_follow.pressed.connect(_on_follow_pressed)
+	world_vbox.add_child(_btn_follow)
+
+	_btn_night = Button.new()
+	_btn_night.text = "Mode Malam"
+	_style_button(_btn_night)
+	_btn_night.pressed.connect(_on_night_pressed)
+	world_vbox.add_child(_btn_night)
+
+	var btn_reset := Button.new()
+	btn_reset.text = "Reset Kamera"
+	_style_button(btn_reset)
+	btn_reset.pressed.connect(func():
+		_sub_world_panel.visible = false
+		if _camera_rig != null:
+			_camera_rig.focus_on_grid(_grid_size, TILE_SIZE)
+			_btn_follow.text = "Tur Kereta"
+	)
+	world_vbox.add_child(btn_reset)
+
+	_btn_update = Button.new()
+	_btn_update.text = "Cek Update"
+	_style_button(_btn_update, false, Color("#d97706"))
+	_btn_update.pressed.connect(_on_update_button_pressed)
+	world_vbox.add_child(_btn_update)
+
+	# --- INSPECTOR CARD (Muncul saat tap bangunan di mode Info) ---
+	_inspector_panel = PanelContainer.new()
+	_inspector_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_inspector_panel.offset_bottom = -96
+	_inspector_panel.offset_top = -205
+	_inspector_panel.offset_left = -200
+	_inspector_panel.offset_right = 200
+	_inspector_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.95), 16, Color("#38bdf8"), 2))
+	_inspector_panel.visible = false
+	root.add_child(_inspector_panel)
+
+	var insp_vbox := VBoxContainer.new()
+	insp_vbox.add_theme_constant_override("separation", 8)
+	_inspector_panel.add_child(insp_vbox)
+
+	_lbl_insp_title = Label.new()
+	_lbl_insp_title.text = "Bangunan"
+	_lbl_insp_title.add_theme_font_size_override("font_size", 17)
+	_lbl_insp_title.add_theme_color_override("font_color", Color("#fef08a"))
+	insp_vbox.add_child(_lbl_insp_title)
+
+	_lbl_insp_meta = Label.new()
+	_lbl_insp_meta.text = "Lv.1"
+	_lbl_insp_meta.add_theme_font_size_override("font_size", 14)
+	_lbl_insp_meta.add_theme_color_override("font_color", Color("#cbd5e1"))
+	insp_vbox.add_child(_lbl_insp_meta)
+
+	var insp_btns := HBoxContainer.new()
+	insp_btns.add_theme_constant_override("separation", 8)
+	insp_vbox.add_child(insp_btns)
+
+	_btn_insp_upgrade = Button.new()
+	_btn_insp_upgrade.text = "Upgrade (+Lv)"
+	_btn_insp_upgrade.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(_btn_insp_upgrade, true, Color("#2563eb"))
+	_btn_insp_upgrade.pressed.connect(_upgrade_selected_building)
+	insp_btns.add_child(_btn_insp_upgrade)
+
+	var btn_insp_del := Button.new()
+	btn_insp_del.text = "Hapus"
+	_style_button(btn_insp_del, true, Color("#dc2626"))
+	btn_insp_del.pressed.connect(_delete_selected_building)
+	insp_btns.add_child(btn_insp_del)
+
+	var btn_insp_close := Button.new()
+	btn_insp_close.text = "Tutup"
+	_style_button(btn_insp_close)
+	btn_insp_close.pressed.connect(func(): _inspector_panel.visible = false)
+	insp_btns.add_child(btn_insp_close)
+
+	# --- BOTTOM DOCK WRAPPER (Contextual Sub-drawer + 1-Line Main Dock) ---
+	var bot_margin := MarginContainer.new()
+	bot_margin.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bot_margin.add_theme_constant_override("margin_left", 16)
+	bot_margin.add_theme_constant_override("margin_right", 16)
+	bot_margin.add_theme_constant_override("margin_bottom", 14)
+	bot_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bot_margin)
+
+	var bot_vbox := VBoxContainer.new()
+	bot_vbox.add_theme_constant_override("separation", 8)
+	bot_vbox.alignment = BoxContainer.ALIGNMENT_END
+	bot_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_margin.add_child(bot_vbox)
+
+	# Sub-drawer 1: Palet Bangunan (Scrollable horizontal)
+	_sub_build_panel = PanelContainer.new()
+	_sub_build_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.90), 16))
+	bot_vbox.add_child(_sub_build_panel)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 58)
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_sub_build_panel.add_child(scroll)
+
+	var pal_hbox := HBoxContainer.new()
+	pal_hbox.add_theme_constant_override("separation", 8)
+	scroll.add_child(pal_hbox)
+
+	_build_item_buttons.clear()
+	for i in range(CATALOG.size()):
+		var item: Dictionary = CATALOG[i]
+		var b := Button.new()
+		b.text = "%s (%dx%d)
+$%d" % [item["name"], item["w"], item["h"], item["cost"]]
+		b.custom_minimum_size = Vector2(118, 52)
+		var idx := i
+		b.pressed.connect(func(): _select_catalog_item(idx))
+		pal_hbox.add_child(b)
+		_build_item_buttons.append(b)
+
+	# Sub-drawer 2: Kuas Jalan / Rel / Sungai / Hutan
+	_sub_road_panel = PanelContainer.new()
+	_sub_road_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_sub_road_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.92), 16))
+	_sub_road_panel.visible = false
+	bot_vbox.add_child(_sub_road_panel)
+
+	var road_hbox := HBoxContainer.new()
+	road_hbox.add_theme_constant_override("separation", 8)
+	_sub_road_panel.add_child(road_hbox)
+
+	for brush_def in [
+		{"id": "road", "label": "Jalan Aspal"},
+		{"id": "rail", "label": "Rel Cabang"},
+		{"id": "river", "label": "Sungai"},
+		{"id": "tree", "label": "Pohon"},
+	]:
+		var rb := Button.new()
+		rb.text = brush_def["label"]
+		rb.custom_minimum_size = Vector2(106, 42)
+		var bid: String = brush_def["id"]
+		rb.pressed.connect(func(): _select_road_brush(bid))
+		road_hbox.add_child(rb)
+		_road_brush_buttons[bid] = rb
+
+	# Main 1-Line Bottom Dock
+	var dock_panel := PanelContainer.new()
+	dock_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	dock_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.06, 0.09, 0.14, 0.94), 18))
+	bot_vbox.add_child(dock_panel)
+
+	var dock_hbox := HBoxContainer.new()
+	dock_hbox.add_theme_constant_override("separation", 8)
+	dock_panel.add_child(dock_hbox)
+
+	for tool_def in [
+		{"id": "build", "label": "Bangun"},
+		{"id": "road", "label": "Jalan & Alam"},
+		{"id": "pan", "label": "Geser"},
+		{"id": "info", "label": "Info"},
+		{"id": "erase", "label": "Hapus"},
+	]:
+		var tb := Button.new()
+		tb.text = tool_def["label"]
+		tb.custom_minimum_size = Vector2(104, 44)
+		var tid: String = tool_def["id"]
+		tb.pressed.connect(func(): _set_active_tool(tid))
+		dock_hbox.add_child(tb)
+		_dock_buttons[tid] = tb
+
+	_set_active_tool("build")
+	_select_catalog_item(0)
+	_select_road_brush("road")
+
+func _set_active_tool(tool_id: String) -> void:
+	_active_tool = tool_id
+	_inspector_panel.visible = false
+	_sub_world_panel.visible = false
+	_sub_build_panel.visible = (tool_id == "build")
+	_sub_road_panel.visible = (tool_id == "road")
+	for tid in _dock_buttons.keys():
+		var col := Color("#dc2626") if tid == "erase" else Color("#2563eb")
+		_style_button(_dock_buttons[tid], tid == tool_id, col)
+
+func _select_catalog_item(idx: int) -> void:
+	_selected_catalog_idx = idx
+	for i in range(_build_item_buttons.size()):
+		var accent := Color(str(CATALOG[i]["colorRoof"]))
+		_style_button(_build_item_buttons[i], i == idx, accent)
+
+func _select_road_brush(brush_id: String) -> void:
+	_road_brush = brush_id
+	for bid in _road_brush_buttons.keys():
+		_style_button(_road_brush_buttons[bid], bid == brush_id, Color("#0284c7"))
+
+func _toggle_world_menu() -> void:
+	_sub_world_panel.visible = not _sub_world_panel.visible
+
+func _toggle_freebuild() -> void:
+	var fb := not bool(_city_data.get("freeBuild", true))
+	_city_data["freeBuild"] = fb
+	_update_hud_stats()
+	_show_toast("Mode Gratis aktif!" if fb else "Mode Ekonomi aktif!")
+
+func _show_toast(msg: String) -> void:
+	if _lbl_toast == null:
+		return
+	_lbl_toast.text = msg
+	_lbl_toast.visible = true
+	_toast_timer = 2.2
+
+# ============================================================================
+# INTERAKSI TAP 3D RAYCAST (BANGUN, KUAS, INFO/UPGRADE, HAPUS)
+# ============================================================================
+func _create_cursor_mesh() -> void:
+	_cursor_mesh = MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(TILE_SIZE * 0.96, 0.06, TILE_SIZE * 0.96)
+	_cursor_mesh.mesh = box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.22, 0.85, 0.45, 0.55)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.emission_enabled = true
+	mat.emission = Color(0.22, 0.85, 0.45)
+	_cursor_mesh.material_override = mat
+	_cursor_mesh.visible = false
+	add_child(_cursor_mesh)
+
+func _on_map_tapped(screen_pos: Vector2) -> void:
+	if _active_tool == "pan" or _camera_rig == null:
+		return
+	_sub_world_panel.visible = false
+
+	var cam := _camera_rig.get_camera()
+	var ray_origin := cam.project_ray_origin(screen_pos)
+	var ray_dir := cam.project_ray_normal(screen_pos)
+	var ground_plane := Plane(Vector3.UP, 0.0)
+	var hit = ground_plane.intersects_ray(ray_origin, ray_dir)
+	if hit == null:
+		return
+
+	var hit_pos: Vector3 = hit
+	var gx := int(floor(hit_pos.x / TILE_SIZE))
+	var gy := int(floor(hit_pos.z / TILE_SIZE))
+	if gx < 0 or gy < 0 or gx >= _grid_size or gy >= _grid_size:
+		return
+
+	_flash_cursor(gx, gy)
+
+	match _active_tool:
+		"build":
+			_try_place_building(gx, gy)
+		"road":
+			_try_paint_tile(gx, gy)
+		"erase":
+			_try_erase_at(gx, gy)
+		"info":
+			_try_inspect_at(gx, gy)
+
+func _flash_cursor(gx: int, gy: int) -> void:
+	if _cursor_mesh == null:
+		return
+	_cursor_mesh.position = Vector3((gx + 0.5) * TILE_SIZE, 0.16, (gy + 0.5) * TILE_SIZE)
+	_cursor_mesh.visible = true
+	var tw := create_tween()
+	tw.tween_interval(0.35)
+	tw.tween_callback(func(): _cursor_mesh.visible = false)
+
+func _is_station_or_main_rail(gx: int, gy: int) -> bool:
+	var track_col := int(_city_data.get("trackCol", _grid_size / 2))
+	if gx == track_col:
+		return true
+	var sr: Dictionary = _city_data.get("stationRect", {})
+	var sx := int(sr.get("x", -99))
+	var sy := int(sr.get("y", -99))
+	var sw := int(sr.get("w", 0))
+	var sh := int(sr.get("h", 0))
+	return gx >= sx and gx < sx + sw and gy >= sy and gy < sy + sh
+
+func _find_building_at(gx: int, gy: int) -> int:
+	var blds: Array = _city_data.get("buildings", [])
+	for i in range(blds.size()):
+		var b: Dictionary = blds[i]
+		var bx := int(b.get("x", 0))
+		var by := int(b.get("y", 0))
+		var bw := int(b.get("w", 1))
+		var bh := int(b.get("h", 1))
+		if gx >= bx and gx < bx + bw and gy >= by and gy < by + bh:
+			return i
+	return -1
+
+func _has_tile_in_list(key: String, gx: int, gy: int) -> bool:
+	for pt in _city_data.get(key, []):
+		if pt is Array and pt.size() >= 2 and int(pt[0]) == gx and int(pt[1]) == gy:
+			return true
+	return false
+
+func _remove_tile_from_list(key: String, gx: int, gy: int) -> bool:
+	var arr: Array = _city_data.get(key, [])
+	for i in range(arr.size() - 1, -1, -1):
+		var pt = arr[i]
+		if pt is Array and pt.size() >= 2 and int(pt[0]) == gx and int(pt[1]) == gy:
+			arr.remove_at(i)
+			return true
+	return false
+
+func _try_place_building(gx: int, gy: int) -> void:
+	var item: Dictionary = CATALOG[_selected_catalog_idx]
+	var bw := int(item["w"])
+	var bh := int(item["h"])
+	var cost := int(item["cost"])
+	var free_build := bool(_city_data.get("freeBuild", true))
+	var cash := int(_city_data.get("cash", 0))
+
+	if gx + bw > _grid_size or gy + bh > _grid_size:
+		_show_toast("Melewati batas peta!")
+		return
+	if not free_build and cash < cost:
+		_show_toast("Kas kurang! Butuh $%d" % cost)
+		return
+
+	# Cek bentrok dengan stasiun, rel utama, sungai, atau bangunan lain
+	for dx in range(bw):
+		for dy in range(bh):
+			var tx := gx + dx
+			var ty := gy + dy
+			if _is_station_or_main_rail(tx, ty):
+				_show_toast("Tidak bisa menimpa rel/stasiun!")
+				return
+			if _find_building_at(tx, ty) != -1:
+				_show_toast("Lahan sudah terisi bangunan!")
+				return
+			if _has_tile_in_list("riverTiles", tx, ty) or _has_tile_in_list("customRiverTiles", tx, ty):
+				_show_toast("Tidak bisa membangun di atas sungai!")
+				return
+
+	# Bersihkan pohon/jalan di petak bangunan baru
+	for dx in range(bw):
+		for dy in range(bh):
+			_remove_tile_from_list("customTreeTiles", gx + dx, gy + dy)
+			_remove_tile_from_list("roadTiles", gx + dx, gy + dy)
+
+	if not free_build:
+		_city_data["cash"] = cash - cost
+
+	var new_b := {
+		"id": item["id"],
+		"name": item["name"],
+		"x": gx,
+		"y": gy,
+		"w": bw,
+		"h": bh,
+		"floor": 1,
+		"upgradeLevel": 1,
+		"zoneLevel": 1,
+		"zoneType": "",
+		"heightZ": item["heightZ"],
+		"colorRoof": item["colorRoof"],
+		"colorWall": item["colorWall"],
+	}
+	var blds: Array = _city_data.get("buildings", [])
+	blds.append(new_b)
+	_city_data["buildings"] = blds
+	_recalc_stats()
+	_rebuild_world_meshes(false)
+	_show_toast("%s dibangun!" % item["name"])
+
+func _try_paint_tile(gx: int, gy: int) -> void:
+	if _is_station_or_main_rail(gx, gy):
+		_show_toast("Petak ini milik rel/stasiun utama!")
+		return
+	if _find_building_at(gx, gy) != -1:
+		_show_toast("Hapus bangunan dulu di petak ini!")
+		return
+
+	match _road_brush:
+		"road":
+			if not _has_tile_in_list("roadTiles", gx, gy):
+				var arr: Array = _city_data.get("roadTiles", [])
+				arr.append([gx, gy])
+				_city_data["roadTiles"] = arr
+				_remove_tile_from_list("customTreeTiles", gx, gy)
+				_rebuild_world_meshes(false)
+		"rail":
+			if not _has_tile_in_list("customRailTiles", gx, gy):
+				var arr: Array = _city_data.get("customRailTiles", [])
+				arr.append([gx, gy])
+				_city_data["customRailTiles"] = arr
+				_remove_tile_from_list("customTreeTiles", gx, gy)
+				_rebuild_world_meshes(false)
+		"river":
+			if not _has_tile_in_list("customRiverTiles", gx, gy):
+				var arr: Array = _city_data.get("customRiverTiles", [])
+				arr.append([gx, gy])
+				_city_data["customRiverTiles"] = arr
+				_remove_tile_from_list("customTreeTiles", gx, gy)
+				_rebuild_world_meshes(false)
+		"tree":
+			if not _has_tile_in_list("customTreeTiles", gx, gy) and not _has_tile_in_list("roadTiles", gx, gy):
+				var arr: Array = _city_data.get("customTreeTiles", [])
+				arr.append([gx, gy])
+				_city_data["customTreeTiles"] = arr
+				_rebuild_world_meshes(false)
+
+func _try_erase_at(gx: int, gy: int) -> void:
+	var b_idx := _find_building_at(gx, gy)
+	if b_idx != -1:
+		var blds: Array = _city_data.get("buildings", [])
+		var bname := str(blds[b_idx].get("name", "Bangunan"))
+		blds.remove_at(b_idx)
+		_recalc_stats()
+		_rebuild_world_meshes(false)
+		_show_toast("%s dihapus" % bname)
+		return
+
+	var removed := false
+	removed = _remove_tile_from_list("roadTiles", gx, gy) or removed
+	removed = _remove_tile_from_list("customRailTiles", gx, gy) or removed
+	removed = _remove_tile_from_list("customRiverTiles", gx, gy) or removed
+	removed = _remove_tile_from_list("customTreeTiles", gx, gy) or removed
+	if removed:
+		_rebuild_world_meshes(false)
+		_show_toast("Petak dibersihkan")
+
+func _try_inspect_at(gx: int, gy: int) -> void:
+	var b_idx := _find_building_at(gx, gy)
+	if b_idx == -1:
+		_inspector_panel.visible = false
+		return
+	_selected_building_idx = b_idx
+	var b: Dictionary = _city_data["buildings"][b_idx]
+	var lv := int(b.get("upgradeLevel", 1))
+	_lbl_insp_title.text = "%s (Lv.%d)" % [str(b.get("name", "Bangunan")), lv]
+	_lbl_insp_meta.text = "Ukuran %dx%d  |  Posisi (%d, %d)" % [int(b.get("w", 1)), int(b.get("h", 1)), int(b.get("x", 0)), int(b.get("y", 0))]
+	_btn_insp_upgrade.disabled = (lv >= 5)
+	_btn_insp_upgrade.text = "Level Maks" if lv >= 5 else "Upgrade Lv.%d" % (lv + 1)
+	_inspector_panel.visible = true
+
+func _upgrade_selected_building() -> void:
+	if _selected_building_idx < 0 or _selected_building_idx >= (_city_data.get("buildings", []) as Array).size():
+		return
+	var b: Dictionary = _city_data["buildings"][_selected_building_idx]
+	var lv := int(b.get("upgradeLevel", 1))
+	if lv >= 5:
+		return
+	b["upgradeLevel"] = lv + 1
+	_recalc_stats()
+	_rebuild_world_meshes(false)
+	_try_inspect_at(int(b["x"]), int(b["y"]))
+	_show_toast("%s naik ke Lv.%d!" % [str(b.get("name", "Bangunan")), lv + 1])
+
+func _delete_selected_building() -> void:
+	if _selected_building_idx < 0 or _selected_building_idx >= (_city_data.get("buildings", []) as Array).size():
+		return
+	var blds: Array = _city_data["buildings"]
+	var bname := str(blds[_selected_building_idx].get("name", "Bangunan"))
+	blds.remove_at(_selected_building_idx)
+	_selected_building_idx = -1
+	_inspector_panel.visible = false
+	_recalc_stats()
+	_rebuild_world_meshes(false)
+	_show_toast("%s dihapus" % bname)
+
+# ============================================================================
+# SIMPAN / MUAT / IMPOR JSON
+# ============================================================================
+func _save_city_local() -> void:
+	var f := FileAccess.open(LOCAL_SAVE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(_city_data, "  "))
+		f.close()
+		_sub_world_panel.visible = false
+		_show_toast("Kota tersimpan di HP!")
 
 func _on_json_file_selected(path: String) -> void:
 	load_city_from_file(path)
-
-func _on_follow_pressed() -> void:
-	if _camera_rig == null or _active_train == null:
-		return
-	if _camera_rig.is_following():
-		_camera_rig.focus_on_grid(_current_grid_size, TILE_SIZE)
-		btn_follow.text = "Tur Kereta"
-	else:
-		_camera_rig.set_follow_target(_active_train)
-		btn_follow.text = "Lepas Kamera"
-
-func _on_reset_pressed() -> void:
-	if _camera_rig != null:
-		_camera_rig.focus_on_grid(_current_grid_size, TILE_SIZE)
-		btn_follow.text = "Tur Kereta"
-
-func _on_night_pressed() -> void:
-	_is_night = not _is_night
-	btn_night.text = "Mode Siang" if _is_night else "Mode Malam"
-	if _sun_light != null:
-		_sun_light.light_energy = 0.28 if _is_night else 1.25
-		_sun_light.light_color = Color("#7ea6ff") if _is_night else Color("#fff7e8")
-	if _world_env != null and _world_env.environment != null:
-		_world_env.environment.ambient_light_energy = 0.22 if _is_night else 0.55
-		_world_env.environment.background_color = Color("#0f172a") if _is_night else Color("#cde3f5")
+	_show_toast("Cetak biru berhasil dimuat!")
 
 func load_city_from_file(path: String) -> void:
 	if not FileAccess.file_exists(path):
-		hud_stats.text = "File tidak ditemukan: " + path
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		hud_stats.text = "Gagal membuka file JSON."
 		return
 	var parsed = JSON.parse_string(file.get_as_text())
 	file.close()
 	if typeof(parsed) != TYPE_DICTIONARY:
-		hud_stats.text = "Format JSON tidak valid."
 		return
-	build_city(parsed as Dictionary)
+	_city_data = (parsed as Dictionary).duplicate(true)
+	_recalc_stats()
+	_rebuild_world_meshes(true)
 
-func build_city(data: Dictionary) -> void:
+func _recalc_stats() -> void:
+	var total_pop := 40
+	for b in _city_data.get("buildings", []):
+		if b is Dictionary:
+			var lv := int(b.get("upgradeLevel", 1))
+			var area := int(b.get("w", 1)) * int(b.get("h", 1))
+			total_pop += area * 18 * lv
+	var stats: Dictionary = _city_data.get("stats", {})
+	stats["population"] = total_pop
+	_city_data["stats"] = stats
+	_update_hud_stats()
+
+func _update_hud_stats() -> void:
+	var station_name := str(_city_data.get("stationName", "Stasiun Moyori"))
+	var stats: Dictionary = _city_data.get("stats", {})
+	var pop := int(stats.get("population", 0))
+	var free_build := bool(_city_data.get("freeBuild", true))
+	var cash := int(_city_data.get("cash", 0))
+	_lbl_station.text = station_name
+	_lbl_pop.text = "Warga: %d" % pop
+	_lbl_cash.text = "Gratis" if free_build else "$%d" % cash
+	if _btn_freebuild != null:
+		_btn_freebuild.text = "Mode: Gratis" if free_build else "Mode: Ekonomi"
+
+# ============================================================================
+# SIANG / MALAM & TUR KERETA
+# ============================================================================
+func _on_follow_pressed() -> void:
+	if _camera_rig == null or _active_train == null:
+		return
+	_sub_world_panel.visible = false
+	if _camera_rig.is_following():
+		_camera_rig.focus_on_grid(_grid_size, TILE_SIZE)
+		_btn_follow.text = "Tur Kereta"
+	else:
+		_camera_rig.set_follow_target(_active_train)
+		_btn_follow.text = "Lepas Kamera"
+
+func _on_night_pressed() -> void:
+	_is_night = not _is_night
+	_btn_night.text = "Mode Siang" if _is_night else "Mode Malam"
+	if _sun_light != null:
+		_sun_light.light_energy = 0.24 if _is_night else 0.92
+		_sun_light.light_color = Color("#7ea6ff") if _is_night else Color("#fff4e0")
+	if _world_env != null and _world_env.environment != null:
+		_world_env.environment.ambient_light_energy = 0.20 if _is_night else 0.42
+		_world_env.environment.background_color = Color("#0c1425") if _is_night else Color("#a7d3f5")
+	for wm in _window_mats:
+		if wm != null:
+			wm.emission_enabled = _is_night
+			wm.emission = Color("#fde047")
+			wm.emission_energy_multiplier = 1.4 if _is_night else 0.0
+	if _active_train != null:
+		_active_train.set_night_mode(_is_night)
+
+# ============================================================================
+# RENDER 3D DIORAMA KOTA
+# ============================================================================
+func _rebuild_world_meshes(reset_cam: bool) -> void:
 	for child in city_root.get_children():
 		child.queue_free()
 	_active_train = null
+	_window_mats.clear()
 
-	var grid_size: int = int(data.get("gridSize", 16))
-	_current_grid_size = grid_size
-	var track_col: int = int(data.get("trackCol", grid_size / 2))
-	var theme_str: String = str(data.get("theme", "indo"))
-	var station_name: String = str(data.get("stationName", "Zayn Town"))
-	var station_rect: Dictionary = data.get("stationRect", {"x": track_col - 1, "y": grid_size / 2 - 1, "w": 2, "h": 2})
+	_grid_size = int(_city_data.get("gridSize", 18))
+	var track_col := int(_city_data.get("trackCol", _grid_size / 2))
+	var theme_str := str(_city_data.get("theme", "indo"))
+	var station_rect: Dictionary = _city_data.get("stationRect", {"x": track_col - 1, "y": _grid_size / 2 - 1, "w": 2, "h": 2})
 
-	hud_title.text = station_name + (" [KRL]" if theme_str == "indo" else " [JP]")
-	var stats: Dictionary = data.get("stats", {})
-	var pop_val: int = int(stats.get("population", 0))
-	var bld_count: int = (data.get("buildings", []) as Array).size()
-	hud_stats.text = "Peta %dx%d  |  %d bangunan  |  Penduduk: %d" % [grid_size, grid_size, bld_count, pop_val]
+	_build_ground(_grid_size)
 
-	# 1. Dasar tanah hijau
-	_build_ground(grid_size)
-
-	# 2. Sungai (riverTiles + customRiverTiles)
 	var river_set: Dictionary = {}
-	for pt in data.get("riverTiles", []):
+	for pt in _city_data.get("riverTiles", []):
 		if pt is Array and pt.size() >= 2:
 			river_set["%d,%d" % [int(pt[0]), int(pt[1])]] = Vector2i(int(pt[0]), int(pt[1]))
-	for pt in data.get("customRiverTiles", []):
+	for pt in _city_data.get("customRiverTiles", []):
 		if pt is Array and pt.size() >= 2:
 			river_set["%d,%d" % [int(pt[0]), int(pt[1])]] = Vector2i(int(pt[0]), int(pt[1]))
 	_build_river(river_set.values())
 
-	# 3. Jalan aspal & jembatan
 	var bridge_set: Dictionary = {}
-	for pt in data.get("bridgeTiles", []):
+	for pt in _city_data.get("bridgeTiles", []):
 		if pt is Array and pt.size() >= 2:
 			bridge_set["%d,%d" % [int(pt[0]), int(pt[1])]] = true
-	_build_roads(data.get("roadTiles", []), bridge_set, river_set)
+	_build_roads(_city_data.get("roadTiles", []), bridge_set, river_set)
 
-	# 4. Rel utama + rel cabang kustom
-	_build_main_railway(grid_size, track_col, river_set)
-	_build_custom_rails(data.get("customRailTiles", []))
-
-	# 5. Stasiun utama (peron & kanopi)
+	_build_main_railway(_grid_size, track_col)
+	_build_custom_rails(_city_data.get("customRailTiles", []))
 	_build_station(station_rect, theme_str == "indo")
+	_build_trees(_city_data.get("customTreeTiles", []))
 
-	# 6. Pohon hutan kustom
-	_build_trees(data.get("customTreeTiles", []))
-
-	# 7. Semua bangunan kota
-	for b in data.get("buildings", []):
+	for b in _city_data.get("buildings", []):
 		if b is Dictionary:
 			_build_building(b as Dictionary)
 
-	# 8. Kereta 3 gerbong di jalur utama
 	var train := TrainController.new()
 	city_root.add_child(train)
-	var station_center_z := (float(station_rect.get("y", grid_size / 2)) + float(station_rect.get("h", 2)) * 0.5) * TILE_SIZE
-	train.setup_train((track_col + 0.5) * TILE_SIZE, -2.5 * TILE_SIZE, (grid_size + 2.5) * TILE_SIZE, station_center_z, theme_str == "indo")
+	var station_center_z := (float(station_rect.get("y", _grid_size / 2)) + float(station_rect.get("h", 2)) * 0.5) * TILE_SIZE
+	train.setup_train((track_col + 0.5) * TILE_SIZE, -2.0 * TILE_SIZE, (_grid_size + 2.0) * TILE_SIZE, station_center_z, theme_str == "indo")
+	train.set_night_mode(_is_night)
 	_active_train = train
 
-	if _camera_rig != null:
-		_camera_rig.focus_on_grid(grid_size, TILE_SIZE)
-		btn_follow.text = "Tur Kereta"
+	if reset_cam and _camera_rig != null:
+		_camera_rig.focus_on_grid(_grid_size, TILE_SIZE)
+		if _btn_follow != null:
+			_btn_follow.text = "Tur Kereta"
 
 func _build_ground(grid_size: int) -> void:
 	var size_world := grid_size * TILE_SIZE
-	var mesh_inst := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(size_world + 2.0, 0.5, size_world + 2.0)
-	mesh_inst.mesh = box
-	mesh_inst.position = Vector3(size_world * 0.5, -0.25, size_world * 0.5)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#8fb978")
-	mat.roughness = 0.92
-	mesh_inst.material_override = mat
-	city_root.add_child(mesh_inst)
+	# Lapisan tanah coklat di bawah (efek diorama)
+	var base := MeshInstance3D.new()
+	var base_box := BoxMesh.new()
+	base_box.size = Vector3(size_world + 1.4, 1.2, size_world + 1.4)
+	base.mesh = base_box
+	base.position = Vector3(size_world * 0.5, -0.78, size_world * 0.5)
+	var earth_mat := StandardMaterial3D.new()
+	earth_mat.albedo_color = Color("#7c5e44")
+	earth_mat.roughness = 0.95
+	base.material_override = earth_mat
+	city_root.add_child(base)
+
+	# Lapisan rumput hijau segar di atas
+	var grass := MeshInstance3D.new()
+	var gbox := BoxMesh.new()
+	gbox.size = Vector3(size_world + 1.6, 0.24, size_world + 1.6)
+	grass.mesh = gbox
+	grass.position = Vector3(size_world * 0.5, -0.12, size_world * 0.5)
+	var grass_mat := StandardMaterial3D.new()
+	grass_mat.albedo_color = Color("#6fa85b")
+	grass_mat.roughness = 0.92
+	grass.material_override = grass_mat
+	city_root.add_child(grass)
 
 func _build_river(tiles: Array) -> void:
 	if tiles.is_empty():
 		return
 	var water_mat := StandardMaterial3D.new()
-	water_mat.albedo_color = Color(0.18, 0.58, 0.84, 0.9)
+	water_mat.albedo_color = Color(0.14, 0.54, 0.82, 0.92)
 	water_mat.roughness = 0.14
 	water_mat.metallic = 0.18
 	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	var box := BoxMesh.new()
 	box.size = Vector3(TILE_SIZE * 1.02, 0.08, TILE_SIZE * 1.02)
-
 	for cell in tiles:
 		var v: Vector2i = cell
 		var m := MeshInstance3D.new()
@@ -238,18 +941,17 @@ func _build_river(tiles: Array) -> void:
 
 func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictionary) -> void:
 	var asphalt_mat := StandardMaterial3D.new()
-	asphalt_mat.albedo_color = Color("#3b424c")
+	asphalt_mat.albedo_color = Color("#374151")
 	asphalt_mat.roughness = 0.88
 
 	var bridge_mat := StandardMaterial3D.new()
-	bridge_mat.albedo_color = Color("#7d8792")
-	bridge_mat.roughness = 0.78
+	bridge_mat.albedo_color = Color("#94a3b8")
+	bridge_mat.roughness = 0.72
 
 	var road_box := BoxMesh.new()
 	road_box.size = Vector3(TILE_SIZE * 0.96, 0.07, TILE_SIZE * 0.96)
-
 	var bridge_box := BoxMesh.new()
-	bridge_box.size = Vector3(TILE_SIZE * 1.0, 0.16, TILE_SIZE * 1.0)
+	bridge_box.size = Vector3(TILE_SIZE * 1.0, 0.18, TILE_SIZE * 1.0)
 
 	for pt in road_tiles:
 		if not (pt is Array and pt.size() >= 2):
@@ -258,20 +960,19 @@ func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictiona
 		var gy := int(pt[1])
 		var key := "%d,%d" % [gx, gy]
 		var is_bridge := bridge_set.has(key) or river_set.has(key)
-
 		var m := MeshInstance3D.new()
 		m.mesh = bridge_box if is_bridge else road_box
 		m.material_override = bridge_mat if is_bridge else asphalt_mat
 		m.position = Vector3((gx + 0.5) * TILE_SIZE, 0.12 if is_bridge else 0.04, (gy + 0.5) * TILE_SIZE)
 		city_root.add_child(m)
 
-func _build_main_railway(grid_size: int, track_col: int, river_set: Dictionary) -> void:
+func _build_main_railway(grid_size: int, track_col: int) -> void:
 	var ballast_mat := StandardMaterial3D.new()
 	ballast_mat.albedo_color = Color("#8d877f")
 	ballast_mat.roughness = 0.95
 
 	var steel_mat := StandardMaterial3D.new()
-	steel_mat.albedo_color = Color("#cfd8dc")
+	steel_mat.albedo_color = Color("#cbd5e1")
 	steel_mat.metallic = 0.75
 	steel_mat.roughness = 0.3
 
@@ -338,7 +1039,7 @@ func _build_station(rect: Dictionary, is_indo: bool) -> void:
 	rbox.size = Vector3(sw * TILE_SIZE * 0.88, 0.18, sh * TILE_SIZE * 0.82)
 	roof.mesh = rbox
 	roof.material_override = roof_mat
-	roof.position = Vector3(0.0, 1.35, 0.0)
+	roof.position = Vector3(0.0, 1.38, 0.0)
 	root.add_child(roof)
 
 func _build_trees(tree_tiles: Array) -> void:
@@ -356,8 +1057,8 @@ func _build_trees(tree_tiles: Array) -> void:
 	trunk_mesh.height = 0.55
 
 	var crown_mesh := SphereMesh.new()
-	crown_mesh.radius = 0.42
-	crown_mesh.height = 0.84
+	crown_mesh.radius = 0.44
+	crown_mesh.height = 0.88
 
 	for pt in tree_tiles:
 		if pt is Array and pt.size() >= 2:
@@ -372,7 +1073,7 @@ func _build_trees(tree_tiles: Array) -> void:
 			var c := MeshInstance3D.new()
 			c.mesh = crown_mesh
 			c.material_override = leaf_mat
-			c.position = Vector3(cx, 0.78, cz)
+			c.position = Vector3(cx, 0.80, cz)
 			city_root.add_child(c)
 
 func _build_building(b: Dictionary) -> void:
@@ -387,7 +1088,6 @@ func _build_building(b: Dictionary) -> void:
 
 	var pos := Vector3((gx + gw * 0.5) * TILE_SIZE, 0.0, (gy + gh * 0.5) * TILE_SIZE)
 
-	# Jika user sudah mendaftarkan model .glb/.tscn kustom di CUSTOM_SCENES:
 	if CUSTOM_SCENES.has(bid) and ResourceLoader.exists(str(CUSTOM_SCENES[bid])):
 		var packed := load(str(CUSTOM_SCENES[bid])) as PackedScene
 		if packed != null:
@@ -396,7 +1096,7 @@ func _build_building(b: Dictionary) -> void:
 			city_root.add_child(inst)
 			return
 
-	var world_h := clampf((height_z / 12.0) + (upg - 1) * 0.45 + (zlv - 1) * 0.35, 0.8, 7.5)
+	var world_h := clampf((height_z / 12.0) + (upg - 1) * 0.55 + (zlv - 1) * 0.35, 0.65, 8.2)
 	var wall_col := Color(str(b.get("colorWall", "#e5e7eb")))
 	var roof_col := Color(str(b.get("colorRoof", "#4b5563")))
 
@@ -406,29 +1106,74 @@ func _build_building(b: Dictionary) -> void:
 
 	var wall_mat := StandardMaterial3D.new()
 	wall_mat.albedo_color = wall_col
-	wall_mat.roughness = 0.75
+	wall_mat.roughness = 0.78
 
 	var roof_mat := StandardMaterial3D.new()
 	roof_mat.albedo_color = roof_col
 	roof_mat.roughness = 0.55
 
+	var win_mat := StandardMaterial3D.new()
+	win_mat.albedo_color = Color("#1e293b")
+	win_mat.roughness = 0.2
+	win_mat.emission_enabled = _is_night
+	win_mat.emission = Color("#fde047")
+	win_mat.emission_energy_multiplier = 1.4 if _is_night else 0.0
+	_window_mats.append(win_mat)
+
+	var bw_world := gw * TILE_SIZE * 0.84
+	var bh_world := gh * TILE_SIZE * 0.84
+
+	if bid == "park":
+		# Taman hijau dengan 2 pohon kecil
+		var pad := MeshInstance3D.new()
+		var pbox := BoxMesh.new()
+		pbox.size = Vector3(bw_world, 0.14, bh_world)
+		pad.mesh = pbox
+		pad.material_override = roof_mat
+		pad.position = Vector3(0.0, 0.07, 0.0)
+		holder.add_child(pad)
+
+		var leaf := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 0.42
+		sp.height = 0.84
+		leaf.mesh = sp
+		var lmat := StandardMaterial3D.new()
+		lmat.albedo_color = Color("#15803d")
+		leaf.material_override = lmat
+		leaf.position = Vector3(0.0, 0.65, 0.0)
+		holder.add_child(leaf)
+		return
+
 	var body := MeshInstance3D.new()
 	var bbox := BoxMesh.new()
-	bbox.size = Vector3(gw * TILE_SIZE * 0.84, world_h, gh * TILE_SIZE * 0.84)
+	bbox.size = Vector3(bw_world, world_h, bh_world)
 	body.mesh = bbox
 	body.material_override = wall_mat
 	body.position = Vector3(0.0, world_h * 0.5, 0.0)
 	holder.add_child(body)
 
+	# Pita jendela bertingkat (menyala saat Mode Malam!)
+	var floors := maxi(1, int(world_h / 0.85))
+	for fl in range(floors):
+		var wy := 0.45 + fl * 0.82
+		if wy < world_h - 0.18:
+			var band := MeshInstance3D.new()
+			var wbox := BoxMesh.new()
+			wbox.size = Vector3(bw_world + 0.04, 0.24, bh_world + 0.04)
+			band.mesh = wbox
+			band.material_override = win_mat
+			band.position = Vector3(0.0, wy, 0.0)
+			holder.add_child(band)
+
 	var roof := MeshInstance3D.new()
 	var rbox := BoxMesh.new()
-	rbox.size = Vector3(gw * TILE_SIZE * 0.88, 0.16, gh * TILE_SIZE * 0.88)
+	rbox.size = Vector3(bw_world + 0.08, 0.16, bh_world + 0.08)
 	roof.mesh = rbox
 	roof.material_override = roof_mat
 	roof.position = Vector3(0.0, world_h + 0.08, 0.0)
 	holder.add_child(roof)
 
-	# Detail siluet khusus untuk ikon kota
 	if bid == "masjid":
 		var dome := MeshInstance3D.new()
 		var sp := SphereMesh.new()
@@ -443,7 +1188,7 @@ func _build_building(b: Dictionary) -> void:
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 0.04
 		cyl.bottom_radius = 0.16
-		cyl.height = 1.2
+		cyl.height = 1.25
 		spire.mesh = cyl
 		spire.material_override = roof_mat
 		spire.position = Vector3(0.0, world_h + 0.72, 0.0)
@@ -461,7 +1206,40 @@ func _build_building(b: Dictionary) -> void:
 
 # --- In-App Update (GitHub) ---
 
+func _wire_updater_ui() -> void:
+	if btn_download_update != null:
+		btn_download_update.pressed.connect(_on_download_update_pressed)
+	if btn_apply_update != null:
+		btn_apply_update.pressed.connect(_on_apply_update_pressed)
+	if btn_recheck_update != null:
+		btn_recheck_update.pressed.connect(_on_recheck_update_pressed)
+	if btn_open_folder != null:
+		btn_open_folder.pressed.connect(_on_open_folder_pressed)
+	if btn_open_github != null:
+		btn_open_github.pressed.connect(_on_open_github_pressed)
+	if btn_close_update != null:
+		btn_close_update.pressed.connect(_on_close_update_pressed)
+
+	if _updater != null:
+		_updater.check_started.connect(_on_updater_check_started)
+		_updater.check_completed.connect(_on_updater_check_completed)
+		_updater.check_failed.connect(_on_updater_check_failed)
+		_updater.download_started.connect(_on_updater_download_started)
+		_updater.download_progress.connect(_on_updater_download_progress)
+		_updater.download_completed.connect(_on_updater_download_completed)
+		_updater.download_failed.connect(_on_updater_download_failed)
+		if update_info_label != null:
+			update_info_label.text = "Repo: %s (branch: %s)  |  v%s" % [
+				_updater.get_repo_slug(),
+				_updater.github_branch,
+				_updater.get_app_version()
+			]
+
 func _on_update_button_pressed() -> void:
+	if _sub_world_panel != null:
+		_sub_world_panel.visible = false
+	if update_overlay == null:
+		return
 	update_overlay.visible = true
 	if _updater == null:
 		update_status_text.text = "[color=#f87171]Modul GitHubUpdater tidak terpasang.[/color]"
@@ -473,7 +1251,8 @@ func _on_update_button_pressed() -> void:
 		_render_commit_info(bool(info.get("has_update", false)), info)
 
 func _on_close_update_pressed() -> void:
-	update_overlay.visible = false
+	if update_overlay != null:
+		update_overlay.visible = false
 
 func _on_recheck_update_pressed() -> void:
 	if _updater == null or _updater.is_busy():
@@ -521,11 +1300,18 @@ func _on_updater_check_started() -> void:
 func _on_updater_check_completed(has_update: bool, info: Dictionary) -> void:
 	btn_recheck_update.disabled = false
 	if has_update:
-		btn_update.text = "Update Baru!"
+		if _btn_world != null:
+			_btn_world.text = "Menu Dunia •"
+		if _btn_update != null:
+			_btn_update.text = "Update Baru!"
 		btn_download_update.disabled = false
 		btn_download_update.text = "Download Update"
+		_show_toast("Update baru tersedia di GitHub! Buka Menu Dunia.")
 	else:
-		btn_update.text = "Cek Update"
+		if _btn_world != null:
+			_btn_world.text = "Menu Dunia"
+		if _btn_update != null:
+			_btn_update.text = "Cek Update"
 		btn_download_update.disabled = false
 		btn_download_update.text = "Unduh Ulang"
 	_render_commit_info(has_update, info)
@@ -559,7 +1345,10 @@ func _on_updater_download_completed(zip_path: String, extract_dir: String, info:
 	btn_recheck_update.disabled = false
 	btn_download_update.disabled = false
 	btn_download_update.text = "Unduh Ulang"
-	btn_update.text = "Cek Update"
+	if _btn_world != null:
+		_btn_world.text = "Menu Dunia"
+	if _btn_update != null:
+		_btn_update.text = "Cek Update"
 	update_progress_bar.value = 100.0
 	update_progress_label.text = "Selesai! Paket update berhasil diekstrak."
 
