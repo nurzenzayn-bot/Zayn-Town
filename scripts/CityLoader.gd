@@ -602,7 +602,7 @@ func _build_mobile_hud() -> void:
 	_btn_insp_upgrade.pressed.connect(_upgrade_selected_building)
 	insp_btns.add_child(_btn_insp_upgrade)
 
-		var btn_insp_rot := Button.new()
+	var btn_insp_rot := Button.new()
 	btn_insp_rot.text = "Putar 90°"
 	_style_button(btn_insp_rot, true, Color("#d97706"), 13)
 	btn_insp_rot.pressed.connect(_rotate_selected_building)
