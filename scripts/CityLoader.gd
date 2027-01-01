@@ -1033,7 +1033,7 @@ func _update_hud_stats() -> void:
 		var wt := int(stats.get("waterNet", 0))
 		_lbl_util.text = "⚡%s%d  💧%s%d" % ["+" if pw >= 0 else "", pw, "+" if wt >= 0 else "", wt]
 		_lbl_util.add_theme_color_override("font_color", Color("#f87171") if (pw < 0 or wt < 0) else Color("#93c5fd"))
-		if _btn_freebuild != null:
+	if _btn_freebuild != null:
 		_btn_freebuild.text = "Mode: Gratis" if free_build else "Mode: Ekonomi"
 	if _btn_mapsize != null:
 		_btn_mapsize.text = "Peta: %dx%d (+Perbesar)" % [_grid_size, _grid_size]
