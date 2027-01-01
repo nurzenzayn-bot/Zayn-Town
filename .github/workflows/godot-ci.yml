@@ -134,7 +134,12 @@ jobs:
           echo "Stamped Android version: ${VER} (code ${{ github.run_number }})"
 
       - name: Import project resources
-        run: godot --headless --import --quit || true
+        run: |
+          godot --headless --import --quit 2>&1 | tee /tmp/godot_import.log || true
+          if grep -qE "SCRIPT ERROR:|Failed to load script" /tmp/godot_import.log; then
+            echo "ERROR: Ditemukan error GDScript saat import! Build dihentikan."
+            exit 1
+          fi
 
       - name: Export Android Release APK
         env:

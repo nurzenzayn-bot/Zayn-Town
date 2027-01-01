@@ -895,7 +895,7 @@ func _update_hud_stats() -> void:
 	_lbl_station.text = station_name
 	_lbl_pop.text = "Warga: %d" % pop
 	_lbl_cash.text = "Gratis" if free_build else "$%d" % cash
-		if _btn_freebuild != null:
+	if _btn_freebuild != null:
 		_btn_freebuild.text = "Mode: Gratis" if free_build else "Mode: Ekonomi"
 	if _btn_mapsize != null:
 		_btn_mapsize.text = "Peta: %dx%d (+Perbesar)" % [_grid_size, _grid_size]
