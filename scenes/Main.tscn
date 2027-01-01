@@ -1,0 +1,195 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/CityLoader.gd" id="1_city"]
+[ext_resource type="Script" path="res://scripts/CameraRig.gd" id="2_cam"]
+[ext_resource type="Script" path="res://scripts/GitHubUpdater.gd" id="3_updater"]
+
+[sub_resource type="Environment" id="Environment_day"]
+background_mode = 1
+background_color = Color(0.803922, 0.890196, 0.960784, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.95, 0.97, 1, 1)
+ambient_light_energy = 0.55
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_city")
+camera_rig_path = NodePath("CameraRig")
+sun_light_path = NodePath("DirectionalLight3D")
+world_env_path = NodePath("WorldEnvironment")
+updater_path = NodePath("GitHubUpdater")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_day")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766044, -0.492404, 0.413176, 0, 0.642788, 0.766044, -0.642788, -0.586824, 0.492404, 0, 24, 0)
+light_color = Color(1, 0.968627, 0.909804, 1)
+light_energy = 1.25
+shadow_enabled = true
+
+[node name="CityRoot" type="Node3D" parent="."]
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("2_cam")
+
+[node name="Pivot" type="Node3D" parent="CameraRig"]
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig/Pivot"]
+fov = 48.0
+far = 400.0
+
+[node name="GitHubUpdater" type="Node" parent="."]
+script = ExtResource("3_updater")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="TopBar" type="PanelContainer" parent="HUD"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 14.0
+offset_top = 14.0
+offset_right = -14.0
+offset_bottom = 62.0
+
+[node name="HBox" type="HBoxContainer" parent="HUD/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "Zayn Town"
+
+[node name="StatsLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Memuat kota..."
+
+[node name="ImportButton" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "Impor JSON"
+
+[node name="FollowButton" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "Tur Kereta"
+
+[node name="NightButton" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "Mode Malam"
+
+[node name="ResetButton" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "Reset Kamera"
+
+[node name="UpdateButton" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "Cek Update"
+
+[node name="UpdateOverlay" type="ColorRect" parent="HUD"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.0392157, 0.0588235, 0.109804, 0.62)
+
+[node name="Center" type="CenterContainer" parent="HUD/UpdateOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="HUD/UpdateOverlay/Center"]
+custom_minimum_size = Vector2(520, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="HUD/UpdateOverlay/Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 18
+
+[node name="VBox" type="VBoxContainer" parent="HUD/UpdateOverlay/Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="HeaderLabel" type="Label" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Update Zayn Town (GitHub)"
+
+[node name="InfoLabel" type="Label" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+text = "Repo: nurzenzayn-bot/Zayn-Town (branch: main)"
+
+[node name="StatusText" type="RichTextLabel" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 140)
+layout_mode = 2
+bbcode_enabled = true
+text = "Klik 'Cek Ulang' untuk memeriksa commit terbaru dari GitHub."
+fit_content = true
+
+[node name="ProgressBar" type="ProgressBar" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox"]
+visible = false
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+max_value = 100.0
+
+[node name="ProgressLabel" type="Label" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox"]
+visible = false
+layout_mode = 2
+text = "Menyiapkan unduhan..."
+
+[node name="ActionsRow" type="HBoxContainer" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DownloadUpdateButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/ActionsRow"]
+layout_mode = 2
+disabled = true
+text = "Download Update"
+
+[node name="ApplyUpdateButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/ActionsRow"]
+visible = false
+layout_mode = 2
+text = "Terapkan ke Proyek"
+
+[node name="RecheckButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/ActionsRow"]
+layout_mode = 2
+text = "Cek Ulang"
+
+[node name="Spacer" type="Control" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/ActionsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="FooterRow" type="HBoxContainer" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="OpenFolderButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/FooterRow"]
+layout_mode = 2
+text = "Buka Folder Update"
+
+[node name="OpenGitHubButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/FooterRow"]
+layout_mode = 2
+text = "Lihat di GitHub"
+
+[node name="Spacer2" type="Control" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/FooterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CloseUpdateButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/FooterRow"]
+layout_mode = 2
+text = "Tutup"
+
+[node name="FileDialog" type="FileDialog" parent="HUD"]
+title = "Pilih Cetak Biru moyori-godot4-v1 (.json)"
+initial_position = 1
+size = Vector2i(680, 440)
+ok_button_text = "Buka"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.json ; Moyori Blueprint JSON")
