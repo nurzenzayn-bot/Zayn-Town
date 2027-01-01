@@ -1,5 +1,7 @@
 # 🚆 Zayn Town (Godot 4 3D)
 
+[![Build Zayn Town (Godot 4.3)](https://github.com/nurzenzayn-bot/Zayn-Town/actions/workflows/godot-ci.yml/badge.svg)](https://github.com/nurzenzayn-bot/Zayn-Town/actions/workflows/godot-ci.yml)
+
 **Zayn Town** adalah game simulasi kota stasiun 3D berbasis **Godot 4 (4.3+)** yang ringan dan berjalan mulus di PC maupun Android (`GL Compatibility`). Game ini memuat cetak biru kota JSON (`moyori-godot4-v1.json`) dan merendernya menjadi kota 3D lengkap dengan sungai, jembatan, jalan aspal, rel utama/cabang, bangunan bertingkat, kamera orbital/sentuh, kereta 3 gerbong otomatis, serta **fitur In-App Update langsung dari GitHub**.
 
 ---
@@ -105,3 +107,16 @@ Zayn-Town/
 | **PC** | Zoom | Scroll mouse |
 | **Android** | Geser kamera (pan) | Geser 1 jari |
 | **Android** | Zoom | Pinch 2 jari |
+
+---
+
+## ⚙️ Auto-Build APK / EXE (GitHub Actions)
+
+Repository ini dilengkapi workflow [`.github/workflows/godot-ci.yml`](.github/workflows/godot-ci.yml) dan konfigurasi [`export_presets.cfg`](export_presets.cfg) yang otomatis berjalan setiap kali ada push ke branch `main`, tag `v*`, atau dijalankan manual lewat tab **Actions**.
+
+Platform yang otomatis dibangun:
+- **Android**: `ZaynTown-debug.apk` (arm64-v8a, sudah mengaktifkan izin `INTERNET` untuk fitur in-app update)
+- **Windows Desktop**: `ZaynTown.exe` (x86_64, `embed_pck=true`)
+- **Linux**: `ZaynTown.x86_64` (x86_64, `embed_pck=true`)
+
+Hasil build otomatis tersedia sebagai **Actions Artifacts** serta dipublikasikan ke halaman **Releases** (`latest` untuk branch `main`, atau sesuai tag `v*`).

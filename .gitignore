@@ -3,6 +3,7 @@
 /android/
 
 # Exported binaries and builds
+/build/
 *.apk
 *.aab
 *.exe
