@@ -103,6 +103,13 @@ jobs:
           if [ -f "/root/.android/debug.keystore" ] && [ ! -f "$HOME/.android/debug.keystore" ]; then
             cp /root/.android/debug.keystore "$HOME/.android/debug.keystore"
           fi
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore "$HOME/.android/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          fi
+          echo "=== HOME=$HOME ==="
+          ls -la "$HOME/.config/godot/" "$HOME/.android/" || true
+          cat "$HOME/.config/godot/editor_settings-4.3.tres" 2>/dev/null || true
+          ls -la /usr/lib/android-sdk/build-tools/ 2>/dev/null || ls -la "$ANDROID_HOME/build-tools/" 2>/dev/null || true
 
       - name: Import project resources
         run: godot --headless --import --quit || true
