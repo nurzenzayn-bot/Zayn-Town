@@ -11,7 +11,35 @@ const LOCAL_SAVE_PATH: String = "user://moyori_city_save.json"
 
 ## Untuk pakai model 3D kustom (.glb/.tscn), daftarkan ID bangunan di sini:
 ## "warteg": "res://models/warteg.glb",
-const CUSTOM_SCENES: Dictionary = {}
+const CUSTOM_SCENES: Dictionary = {
+	"zone_res": "res://models/rumah_joglo.glb",
+	"zone_com": "res://models/ruko_niaga.glb",
+	"zone_ind": "res://models/pabrik_indo.glb",
+	"powerplant": "res://models/pembangkit_surya.glb",
+	"watertower": "res://models/menara_air.glb",
+	"firestation": "res://models/damkar.glb",
+	"policestation": "res://models/polsek.glb",
+	"skyscraper": "res://models/pencakar_langit.glb",
+	"substation": "res://models/stasiun_cabang.glb",
+	"warteg": "res://models/warteg.glb",
+	"minimarket": "res://models/minimarket.glb",
+	"masjid": "res://models/masjid.glb",
+	"pasar": "res://models/pasar.glb",
+	"spbu": "res://models/spbu.glb",
+	"angkringan": "res://models/angkringan.glb",
+	"hospital": "res://models/rs_kota.glb",
+	"school": "res://models/sekolah_sd.glb",
+	"park": "res://models/taman_kota.glb",
+	"library": "res://models/perpustakaan.glb",
+	"bookstore": "res://models/toko_buku.glb",
+	"cafe": "res://models/kafe_kopi.glb",
+	"ramen": "res://models/mie_ayam.glb",
+	"bakery": "res://models/toko_roti.glb",
+	"clocktower": "res://models/monas_tugu.glb",
+	"temple": "res://models/candi_nusantara.glb",
+	"arcade": "res://models/game_center.glb",
+	"stadium": "res://models/stadion_gbk.glb",
+}
 
 const CATEGORIES: Array = [
 	{"id": "all", "label": "Semua"},
@@ -1263,6 +1291,11 @@ func _build_station(rect: Dictionary, is_indo: bool) -> void:
 	var root := Node3D.new()
 	root.position = Vector3((sx + sw * 0.5) * TILE_SIZE, 0.0, (sy + sh * 0.5) * TILE_SIZE)
 	city_root.add_child(root)
+	if ResourceLoader.exists("res://models/stasiun_krl.glb"):
+		var spacked := load("res://models/stasiun_krl.glb") as PackedScene
+		if spacked != null:
+			root.add_child(spacked.instantiate())
+			return
 
 	var plat_mat := StandardMaterial3D.new()
 	plat_mat.albedo_color = Color("#d7d2cb")
@@ -1469,6 +1502,10 @@ func _build_building(b: Dictionary) -> void:
 		if packed != null:
 			var inst := packed.instantiate() as Node3D
 			inst.position = pos
+			inst.rotation_degrees.y = float(b.get("rotY", 0))
+			var upg_lv := int(b.get("upgradeLevel", 1))
+			if upg_lv > 1:
+				inst.scale = Vector3(1.0, 1.0 + (upg_lv - 1) * 0.14, 1.0)
 			city_root.add_child(inst)
 			return
 
@@ -1577,7 +1614,15 @@ func _show_ghost_preview(gx: int, gy: int) -> void:
 		"upgradeLevel": 1, "zoneLevel": 1, "heightZ": item["heightZ"],
 		"colorRoof": item["colorRoof"], "colorWall": item["colorWall"]
 	}
-	BuildingBuilder.build(_ghost_node, ghost_dict, TILE_SIZE, false, dummy_mats)
+	var gbid := str(item["id"])
+	if CUSTOM_SCENES.has(gbid) and ResourceLoader.exists(str(CUSTOM_SCENES[gbid])):
+		var gpacked := load(str(CUSTOM_SCENES[gbid])) as PackedScene
+		if gpacked != null:
+			_ghost_node.add_child(gpacked.instantiate())
+		else:
+			BuildingBuilder.build(_ghost_node, ghost_dict, TILE_SIZE, false, dummy_mats)
+	else:
+		BuildingBuilder.build(_ghost_node, ghost_dict, TILE_SIZE, false, dummy_mats)
 	var tint := Color(0.18, 0.88, 0.44, 0.62) if _ghost_valid else Color(0.95, 0.25, 0.25, 0.65)
 	_apply_ghost_tint(_ghost_node, tint)
 
