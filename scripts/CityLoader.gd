@@ -84,6 +84,10 @@ var _sun_light: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
 var _updater: GitHubUpdater = null
 var _active_train: TrainController = null
+var _traffic: CityTraffic = null
+var _auto_road: bool = true
+var _btn_mapsize: Button
+var _btn_autoroad: Button
 var _window_mats: Array = []
 var _update_downloaded_this_session: bool = false
 
@@ -145,12 +149,7 @@ func _ready() -> void:
 	if FileAccess.file_exists(LOCAL_SAVE_PATH):
 		load_city_from_file(LOCAL_SAVE_PATH)
 	else:
-		var bp_path: String = DEFAULT_BLUEPRINT_PATH
-		if _updater != null:
-			var updated_bp: String = _updater.get_extracted_file_path("data/sample_city_godot4.json")
-			if not updated_bp.is_empty():
-				bp_path = updated_bp
-		load_city_from_file(bp_path)
+		load_city_from_file(DEFAULT_BLUEPRINT_PATH)
 
 func _process(delta: float) -> void:
 	if _toast_timer > 0.0:
@@ -432,6 +431,18 @@ func _build_mobile_hud() -> void:
 	_style_button(_btn_freebuild)
 	_btn_freebuild.pressed.connect(_toggle_freebuild)
 	world_vbox.add_child(_btn_freebuild)
+
+	_btn_mapsize = Button.new()
+	_btn_mapsize.text = "Peta: 18x18 (+Perbesar)"
+	_style_button(_btn_mapsize, true, Color("#0284c7"))
+	_btn_mapsize.pressed.connect(_cycle_map_size)
+	world_vbox.add_child(_btn_mapsize)
+
+	_btn_autoroad = Button.new()
+	_btn_autoroad.text = "Auto-Jalan: AKTIF"
+	_style_button(_btn_autoroad, true, Color("#0f766e"))
+	_btn_autoroad.pressed.connect(_toggle_auto_road)
+	world_vbox.add_child(_btn_autoroad)
 
 	_btn_follow = Button.new()
 	_btn_follow.text = "Tur Kereta"
@@ -732,9 +743,11 @@ func _try_place_building(gx: int, gy: int) -> void:
 	var blds: Array = _city_data.get("buildings", [])
 	blds.append(new_b)
 	_city_data["buildings"] = blds
+	if _auto_road:
+		_auto_connect_building_road(gx, gy, bw, bh)
 	_recalc_stats()
 	_rebuild_world_meshes(false)
-	_show_toast("%s dibangun!" % item["name"])
+	_show_toast("%s dibangun + jalan otomatis!" % item["name"] if _auto_road else "%s dibangun!" % item["name"])
 
 func _try_paint_tile(gx: int, gy: int) -> void:
 	if _is_station_or_main_rail(gx, gy):
@@ -882,8 +895,10 @@ func _update_hud_stats() -> void:
 	_lbl_station.text = station_name
 	_lbl_pop.text = "Warga: %d" % pop
 	_lbl_cash.text = "Gratis" if free_build else "$%d" % cash
-	if _btn_freebuild != null:
+		if _btn_freebuild != null:
 		_btn_freebuild.text = "Mode: Gratis" if free_build else "Mode: Ekonomi"
+	if _btn_mapsize != null:
+		_btn_mapsize.text = "Peta: %dx%d (+Perbesar)" % [_grid_size, _grid_size]
 
 # ============================================================================
 # SIANG / MALAM & TUR KERETA
@@ -963,6 +978,12 @@ func _rebuild_world_meshes(reset_cam: bool) -> void:
 	train.set_night_mode(_is_night)
 	_active_train = train
 
+	# Warga 3D berjalan kaki + mobil/angkot di atas jalan
+	var traffic := CityTraffic.new()
+	city_root.add_child(traffic)
+	traffic.rebuild_traffic(_city_data.get("roadTiles", []), TILE_SIZE, 50, 20)
+	_traffic = traffic
+
 	if reset_cam and _camera_rig != null:
 		_camera_rig.focus_on_grid(_grid_size, TILE_SIZE)
 		if _btn_follow != null:
@@ -1024,6 +1045,10 @@ func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictiona
 	road_box.size = Vector3(TILE_SIZE * 0.96, 0.07, TILE_SIZE * 0.96)
 	var bridge_box := BoxMesh.new()
 	bridge_box.size = Vector3(TILE_SIZE * 1.0, 0.18, TILE_SIZE * 1.0)
+	var mk_box := BoxMesh.new()
+	mk_box.size = Vector3(0.24, 0.02, 0.24)
+	var mk_mat := StandardMaterial3D.new()
+	mk_mat.albedo_color = Color("#e2e8f0")
 
 	for pt in road_tiles:
 		if not (pt is Array and pt.size() >= 2):
@@ -1032,11 +1057,18 @@ func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictiona
 		var gy := int(pt[1])
 		var key := "%d,%d" % [gx, gy]
 		var is_bridge := bridge_set.has(key) or river_set.has(key)
+		var cx := (gx + 0.5) * TILE_SIZE
+		var cz := (gy + 0.5) * TILE_SIZE
 		var m := MeshInstance3D.new()
 		m.mesh = bridge_box if is_bridge else road_box
 		m.material_override = bridge_mat if is_bridge else asphalt_mat
-		m.position = Vector3((gx + 0.5) * TILE_SIZE, 0.12 if is_bridge else 0.04, (gy + 0.5) * TILE_SIZE)
+		m.position = Vector3(cx, 0.12 if is_bridge else 0.04, cz)
 		city_root.add_child(m)
+		var mk := MeshInstance3D.new()
+		mk.mesh = mk_box
+		mk.material_override = mk_mat
+		mk.position = Vector3(cx, 0.22 if is_bridge else 0.085, cz)
+		city_root.add_child(mk)
 
 func _build_main_railway(grid_size: int, track_col: int) -> void:
 	var ballast_mat := StandardMaterial3D.new()
@@ -1148,16 +1180,150 @@ func _build_trees(tree_tiles: Array) -> void:
 			c.position = Vector3(cx, 0.80, cz)
 			city_root.add_child(c)
 
+func _toggle_auto_road() -> void:
+	_auto_road = not _auto_road
+	if _btn_autoroad != null:
+		_btn_autoroad.text = "Auto-Jalan: AKTIF" if _auto_road else "Auto-Jalan: MATI"
+		_style_button(_btn_autoroad, _auto_road, Color("#0f766e"))
+	_show_toast("Auto-Jalan aktif!" if _auto_road else "Auto-Jalan dimatikan")
+
+func _cycle_map_size() -> void:
+	var presets := [18, 28, 48, 72, 100]
+	var next_sz := 28
+	for p in presets:
+		if p > _grid_size:
+			next_sz = p
+			break
+		elif p == presets[-1]:
+			next_sz = presets[0]
+	var delta_shift := (next_sz - _grid_size) / 2
+	_city_data["gridSize"] = next_sz
+	_city_data["trackCol"] = clampi(int(_city_data.get("trackCol", _grid_size / 2)) + delta_shift, 2, next_sz - 3)
+	var sr: Dictionary = _city_data.get("stationRect", {"x": 8, "y": 7, "w": 2, "h": 2})
+	sr["x"] = clampi(int(sr.get("x", 8)) + delta_shift, 1, next_sz - 3)
+	sr["y"] = clampi(int(sr.get("y", 7)) + delta_shift, 1, next_sz - 3)
+	_city_data["stationRect"] = sr
+
+	# Geser semua bangunan agar tetap di tengah peta baru
+	var kept_blds: Array = []
+	for b in _city_data.get("buildings", []):
+		if b is Dictionary:
+			var nx := int(b.get("x", 0)) + delta_shift
+			var ny := int(b.get("y", 0)) + delta_shift
+			var bw := int(b.get("w", 1))
+			var bh := int(b.get("h", 1))
+			if nx >= 0 and ny >= 0 and nx + bw <= next_sz and ny + bh <= next_sz:
+				b["x"] = nx
+				b["y"] = ny
+				kept_blds.append(b)
+	_city_data["buildings"] = kept_blds
+
+	# Geser jalan, rel cabang, pohon, sungai kustom
+	for list_key in ["roadTiles", "customRailTiles", "customRiverTiles", "customTreeTiles", "bridgeTiles"]:
+		var new_list: Array = []
+		for pt in _city_data.get(list_key, []):
+			if pt is Array and pt.size() >= 2:
+				var nx := int(pt[0]) + delta_shift
+				var ny := int(pt[1]) + delta_shift
+				if nx >= 0 and ny >= 0 and nx < next_sz and ny < next_sz:
+					new_list.append([nx, ny])
+		_city_data[list_key] = new_list
+
+	# Perpanjang sungai utama melintasi seluruh lebar peta baru
+	var river_y := clampi(int(sr["y"]) + 6, 2, next_sz - 2)
+	var new_river: Array = []
+	for rx in range(next_sz):
+		new_river.append([rx, river_y])
+	_city_data["riverTiles"] = new_river
+
+	_grid_size = next_sz
+	_update_hud_stats()
+	_rebuild_world_meshes(true)
+	_sub_world_panel.visible = false
+	_show_toast("Peta diperluas jadi %dx%d!" % [next_sz, next_sz])
+
+func _auto_connect_building_road(gx: int, gy: int, bw: int, bh: int) -> void:
+	# Cari petak kosong di tepi bangunan, lalu sambungkan via BFS ke jalan terdekat (atau sekitar stasiun)
+	var road_set: Dictionary = {}
+	for pt in _city_data.get("roadTiles", []):
+		if pt is Array and pt.size() >= 2:
+			road_set[Vector2i(int(pt[0]), int(pt[1]))] = true
+
+	# Kumpulkan petak pintu masuk (keliling bangunan)
+	var starts: Array = []
+	for dx in range(-1, bw + 1):
+		for dy in range(-1, bh + 1):
+			var is_edge := (dx == -1 or dx == bw or dy == -1 or dy == bh)
+			var is_corner := ((dx == -1 or dx == bw) and (dy == -1 or dy == bh))
+			if not is_edge or is_corner:
+				continue
+			var tx := gx + dx
+			var ty := gy + dy
+			if tx < 0 or ty < 0 or tx >= _grid_size or ty >= _grid_size:
+				continue
+			var v := Vector2i(tx, ty)
+			if road_set.has(v):
+				return # Sudah nempel jalan!
+			if _find_building_at(tx, ty) == -1 and not _is_station_or_main_rail(tx, ty):
+				starts.append(v)
+
+	if starts.is_empty():
+		return
+
+	# Target tujuan: semua petak jalan yang sudah ada; jika belum ada jalan, targetkan tepi stasiun
+	var targets: Dictionary = road_set.duplicate()
+	if targets.is_empty():
+		var sr: Dictionary = _city_data.get("stationRect", {"x": _grid_size / 2 - 1, "y": _grid_size / 2 - 1, "w": 2, "h": 2})
+		targets[Vector2i(maxi(0, int(sr["x"]) - 1), int(sr["y"]))] = true
+
+	# BFS jalur terpendek (boleh menyeberangi sungai jadi jembatan!)
+	var queue: Array = []
+	var parent_map: Dictionary = {}
+	for s in starts:
+		queue.append(s)
+		parent_map[s] = Vector2i(-1, -1)
+
+	var found := Vector2i(-1, -1)
+	var head := 0
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	while head < queue.size() and head < 10500:
+		var cur: Vector2i = queue[head]
+		head += 1
+		if targets.has(cur):
+			found = cur
+			break
+		for d in dirs:
+			var nxt: Vector2i = cur + d
+			if nxt.x < 0 or nxt.y < 0 or nxt.x >= _grid_size or nxt.y >= _grid_size:
+				continue
+			if parent_map.has(nxt):
+				continue
+			# Boleh lewat petak jalan target, atau petak kosong / sungai / rel utama (perlintasan)
+			if not targets.has(nxt) and _find_building_at(nxt.x, nxt.y) != -1:
+				continue
+			parent_map[nxt] = cur
+			queue.append(nxt)
+
+	if found == Vector2i(-1, -1):
+		return
+
+	# Rekonstruksi jalur & tambahkan ke roadTiles
+	var road_arr: Array = _city_data.get("roadTiles", [])
+	var step := found
+	while step != Vector2i(-1, -1):
+		if not road_set.has(step) and not _is_station_or_main_rail(step.x, step.y):
+			road_arr.append([step.x, step.y])
+			road_set[step] = true
+			_remove_tile_from_list("customTreeTiles", step.x, step.y)
+		step = parent_map.get(step, Vector2i(-1, -1))
+	_city_data["roadTiles"] = road_arr
+
 func _build_building(b: Dictionary) -> void:
 	var bid := str(b.get("id", "building"))
 	var gx := float(b.get("x", 0))
 	var gy := float(b.get("y", 0))
 	var gw := float(b.get("w", 1))
 	var gh := float(b.get("h", 1))
-	var upg := int(b.get("upgradeLevel", 1))
-	var zlv := int(b.get("zoneLevel", 1))
-	var height_z := float(b.get("heightZ", 16.0))
-
 	var pos := Vector3((gx + gw * 0.5) * TILE_SIZE, 0.0, (gy + gh * 0.5) * TILE_SIZE)
 
 	if CUSTOM_SCENES.has(bid) and ResourceLoader.exists(str(CUSTOM_SCENES[bid])):
@@ -1168,113 +1334,12 @@ func _build_building(b: Dictionary) -> void:
 			city_root.add_child(inst)
 			return
 
-	var world_h := clampf((height_z / 12.0) + (upg - 1) * 0.55 + (zlv - 1) * 0.35, 0.65, 8.2)
-	var wall_col := Color(str(b.get("colorWall", "#e5e7eb")))
-	var roof_col := Color(str(b.get("colorRoof", "#4b5563")))
-
 	var holder := Node3D.new()
 	holder.position = pos
 	city_root.add_child(holder)
+	BuildingBuilder.build(holder, b, TILE_SIZE, _is_night, _window_mats)
 
-	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = wall_col
-	wall_mat.roughness = 0.78
-
-	var roof_mat := StandardMaterial3D.new()
-	roof_mat.albedo_color = roof_col
-	roof_mat.roughness = 0.55
-
-	var win_mat := StandardMaterial3D.new()
-	win_mat.albedo_color = Color("#1e293b")
-	win_mat.roughness = 0.2
-	win_mat.emission_enabled = _is_night
-	win_mat.emission = Color("#fde047")
-	win_mat.emission_energy_multiplier = 1.4 if _is_night else 0.0
-	_window_mats.append(win_mat)
-
-	var bw_world := gw * TILE_SIZE * 0.84
-	var bh_world := gh * TILE_SIZE * 0.84
-
-	if bid == "park":
-		var pad := MeshInstance3D.new()
-		var pbox := BoxMesh.new()
-		pbox.size = Vector3(bw_world, 0.14, bh_world)
-		pad.mesh = pbox
-		pad.material_override = roof_mat
-		pad.position = Vector3(0.0, 0.07, 0.0)
-		holder.add_child(pad)
-
-		var leaf := MeshInstance3D.new()
-		var sp := SphereMesh.new()
-		sp.radius = 0.42
-		sp.height = 0.84
-		leaf.mesh = sp
-		var lmat := StandardMaterial3D.new()
-		lmat.albedo_color = Color("#15803d")
-		leaf.material_override = lmat
-		leaf.position = Vector3(0.0, 0.65, 0.0)
-		holder.add_child(leaf)
-		return
-
-	var body := MeshInstance3D.new()
-	var bbox := BoxMesh.new()
-	bbox.size = Vector3(bw_world, world_h, bh_world)
-	body.mesh = bbox
-	body.material_override = wall_mat
-	body.position = Vector3(0.0, world_h * 0.5, 0.0)
-	holder.add_child(body)
-
-	var floors := maxi(1, int(world_h / 0.85))
-	for fl in range(floors):
-		var wy := 0.45 + fl * 0.82
-		if wy < world_h - 0.18:
-			var band := MeshInstance3D.new()
-			var wbox := BoxMesh.new()
-			wbox.size = Vector3(bw_world + 0.04, 0.24, bh_world + 0.04)
-			band.mesh = wbox
-			band.material_override = win_mat
-			band.position = Vector3(0.0, wy, 0.0)
-			holder.add_child(band)
-
-	var roof := MeshInstance3D.new()
-	var rbox := BoxMesh.new()
-	rbox.size = Vector3(bw_world + 0.08, 0.16, bh_world + 0.08)
-	roof.mesh = rbox
-	roof.material_override = roof_mat
-	roof.position = Vector3(0.0, world_h + 0.08, 0.0)
-	holder.add_child(roof)
-
-	if bid == "masjid" or bid == "stadium":
-		var dome := MeshInstance3D.new()
-		var sp := SphereMesh.new()
-		sp.radius = minf(gw, gh) * TILE_SIZE * 0.32
-		sp.height = sp.radius * 1.8
-		dome.mesh = sp
-		dome.material_override = roof_mat
-		dome.position = Vector3(0.0, world_h + sp.radius * 0.65, 0.0)
-		holder.add_child(dome)
-	elif bid == "skyscraper" or bid == "clocktower" or bid == "temple":
-		var spire := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.04
-		cyl.bottom_radius = 0.18
-		cyl.height = 1.25
-		spire.mesh = cyl
-		spire.material_override = roof_mat
-		spire.position = Vector3(0.0, world_h + 0.72, 0.0)
-		holder.add_child(spire)
-	elif bid == "watertower":
-		var tank := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.48
-		cyl.bottom_radius = 0.48
-		cyl.height = 0.75
-		tank.mesh = cyl
-		tank.material_override = roof_mat
-		tank.position = Vector3(0.0, world_h + 0.48, 0.0)
-		holder.add_child(tank)
-
-# --- In-App Update (GitHub) ---
+# --- In-App Update (GitHub Releases APK) ---
 
 func _wire_updater_ui() -> void:
 	if btn_download_update != null:

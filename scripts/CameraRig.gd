@@ -13,7 +13,7 @@ signal map_tapped(screen_pos: Vector2)
 @export var key_pan_speed: float = 18.0
 @export var orbit_speed: float = 0.006
 @export var min_zoom: float = 7.5
-@export var max_zoom: float = 70.0
+@export var max_zoom: float = 175.0
 @export var zoom_step: float = 2.5
 @export var tap_drag_threshold_px: float = 16.0
 
@@ -48,7 +48,7 @@ func focus_on_grid(grid_size: int, tile_size: float) -> void:
 	_follow_node = null
 	var center := Vector3(grid_size * tile_size * 0.5, 0.0, grid_size * tile_size * 0.5)
 	_target_pos = center
-	_target_zoom = clampf(grid_size * tile_size * 1.05, min_zoom, max_zoom)
+	_target_zoom = clampf(grid_size * tile_size * 0.85, min_zoom, max_zoom)
 
 func rotate_step(degrees: float = 45.0) -> void:
 	_target_yaw += deg_to_rad(degrees)
@@ -93,7 +93,7 @@ func _handle_keyboard_pan(delta: float) -> void:
 		dir = dir.normalized()
 		var basis_y := Basis(Vector3.UP, _target_yaw)
 		var move := basis_y * Vector3(dir.x, 0.0, dir.y)
-		var zoom_scale := clampf(_target_zoom / 22.0, 0.5, 2.5)
+		var zoom_scale := clampf(_target_zoom / 22.0, 0.5, 6.0)
 		_target_pos += move * key_pan_speed * zoom_scale * delta
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -131,7 +131,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var dist := p0.distance_to(p1)
 			if _last_pinch_dist > 0.0:
 				var diff := _last_pinch_dist - dist
-				_target_zoom = clampf(_target_zoom + diff * 0.045, min_zoom, max_zoom)
+				_target_zoom = clampf(_target_zoom + diff * clampf(_target_zoom / 360.0, 0.045, 0.22), min_zoom, max_zoom)
 			_last_pinch_dist = dist
 			var ang := (p1 - p0).angle()
 			if _has_twist_angle:
@@ -173,7 +173,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_target_pitch = clampf(_target_pitch - event.relative.y * orbit_speed, deg_to_rad(-78.0), deg_to_rad(-18.0))
 
 func _pan_by_screen_delta(delta_px: Vector2) -> void:
-	var scale_factor := pan_speed * clampf(_target_zoom / 20.0, 0.4, 3.0)
+	var scale_factor := pan_speed * clampf(_target_zoom / 20.0, 0.4, 6.5)
 	var basis_y := Basis(Vector3.UP, _target_yaw)
 	var move := basis_y * Vector3(-delta_px.x * scale_factor, 0.0, -delta_px.y * scale_factor)
 	_target_pos += move
