@@ -1,10 +1,9 @@
 extends Node3D
 class_name CityLoader
 
-## Zayn Town — Full Playable Mobile-First 3D City Builder.
-## Mendukung: Bangun 3D (tap), Kuas Jalan/Rel/Sungai/Hutan, Info & Upgrade Lv.1-5,
-## Hapus, Simpan/Muat lokal Android, Impor JSON moyori-godot4-v1, Mode Siang/Malam,
-## dan In-App Update langsung dari GitHub.
+## Moyori Kota Stasiun 3D — Full Playable Mobile-First City Builder.
+## Fix: Dock bawah & palet bangunan selalu tampil di dalam layar (FULL_RECT VBox layout)
+## + 27 pilihan bangunan lengkap dengan tab kategori seperti versi HTML!
 
 const TILE_SIZE: float = 1.6
 const DEFAULT_BLUEPRINT_PATH: String = "res://data/sample_city_godot4.json"
@@ -14,20 +13,49 @@ const LOCAL_SAVE_PATH: String = "user://moyori_city_save.json"
 ## "warteg": "res://models/warteg.glb",
 const CUSTOM_SCENES: Dictionary = {}
 
-## Katalog bangunan siap bangun langsung di Android 3D
+const CATEGORIES: Array = [
+	{"id": "all", "label": "Semua"},
+	{"id": "pocket", "label": "Pocket City"},
+	{"id": "local", "label": "Lokal"},
+	{"id": "public", "label": "Umum"},
+	{"id": "food", "label": "Kuliner"},
+	{"id": "rare", "label": "Langka"},
+]
+
+## 27 Bangunan lengkap (menyamai versi HTML Moyori Sandbox)
 const CATALOG: Array = [
-	{"id": "warteg", "name": "Warteg", "w": 1, "h": 1, "cost": 120, "pop": 14, "heightZ": 14, "colorRoof": "#0284c7", "colorWall": "#fef3c7"},
-	{"id": "minimarket", "name": "Minimarket", "w": 1, "h": 1, "cost": 160, "pop": 18, "heightZ": 15, "colorRoof": "#dc2626", "colorWall": "#eff6ff"},
-	{"id": "zone_res", "name": "Perumahan", "w": 2, "h": 2, "cost": 220, "pop": 55, "heightZ": 22, "colorRoof": "#ea580c", "colorWall": "#fff7ed"},
-	{"id": "zone_com", "name": "Ruko Niaga", "w": 2, "h": 2, "cost": 280, "pop": 45, "heightZ": 26, "colorRoof": "#2563eb", "colorWall": "#e0f2fe"},
-	{"id": "masjid", "name": "Masjid", "w": 2, "h": 2, "cost": 320, "pop": 30, "heightZ": 24, "colorRoof": "#15803d", "colorWall": "#f8fafc"},
-	{"id": "hospital", "name": "RS Kota", "w": 2, "h": 2, "cost": 450, "pop": 40, "heightZ": 28, "colorRoof": "#ef4444", "colorWall": "#ffffff"},
-	{"id": "skyscraper", "name": "Menara", "w": 2, "h": 2, "cost": 650, "pop": 120, "heightZ": 52, "colorRoof": "#1e3a8a", "colorWall": "#cbd5e1"},
-	{"id": "powerplant", "name": "Surya", "w": 2, "h": 1, "cost": 300, "pop": 8, "heightZ": 14, "colorRoof": "#eab308", "colorWall": "#fef9c3"},
-	{"id": "watertower", "name": "Menara Air", "w": 1, "h": 1, "cost": 200, "pop": 6, "heightZ": 22, "colorRoof": "#0284c7", "colorWall": "#e2e8f0"},
-	{"id": "firestation", "name": "Damkar", "w": 2, "h": 1, "cost": 340, "pop": 12, "heightZ": 18, "colorRoof": "#b91c1c", "colorWall": "#fee2e2"},
-	{"id": "substation", "name": "St. Cabang", "w": 2, "h": 1, "cost": 380, "pop": 35, "heightZ": 16, "colorRoof": "#b71c1c", "colorWall": "#f1f5f9"},
-	{"id": "park", "name": "Taman", "w": 1, "h": 1, "cost": 90, "pop": 10, "heightZ": 8, "colorRoof": "#22c55e", "colorWall": "#dcfce7"},
+	# Pocket City
+	{"id": "zone_res", "cat": "pocket", "name": "Perumahan", "w": 2, "h": 2, "cost": 220, "pop": 55, "heightZ": 22, "colorRoof": "#ea580c", "colorWall": "#fff7ed"},
+	{"id": "zone_com", "cat": "pocket", "name": "Ruko Niaga", "w": 2, "h": 2, "cost": 280, "pop": 45, "heightZ": 26, "colorRoof": "#2563eb", "colorWall": "#e0f2fe"},
+	{"id": "zone_ind", "cat": "pocket", "name": "Pabrik", "w": 2, "h": 2, "cost": 310, "pop": 30, "heightZ": 20, "colorRoof": "#64748b", "colorWall": "#f1f5f9"},
+	{"id": "powerplant", "cat": "pocket", "name": "Surya", "w": 2, "h": 1, "cost": 300, "pop": 8, "heightZ": 14, "colorRoof": "#eab308", "colorWall": "#fef9c3"},
+	{"id": "watertower", "cat": "pocket", "name": "Menara Air", "w": 1, "h": 1, "cost": 200, "pop": 6, "heightZ": 22, "colorRoof": "#0284c7", "colorWall": "#e2e8f0"},
+	{"id": "firestation", "cat": "pocket", "name": "Damkar", "w": 2, "h": 1, "cost": 340, "pop": 12, "heightZ": 18, "colorRoof": "#b91c1c", "colorWall": "#fee2e2"},
+	{"id": "policestation", "cat": "pocket", "name": "Polsek", "w": 2, "h": 1, "cost": 340, "pop": 12, "heightZ": 18, "colorRoof": "#1d4ed8", "colorWall": "#dbeafe"},
+	{"id": "skyscraper", "cat": "pocket", "name": "Pencakar Langit", "w": 2, "h": 2, "cost": 650, "pop": 120, "heightZ": 54, "colorRoof": "#1e3a8a", "colorWall": "#cbd5e1"},
+	{"id": "substation", "cat": "pocket", "name": "St. Cabang", "w": 2, "h": 1, "cost": 380, "pop": 35, "heightZ": 16, "colorRoof": "#b71c1c", "colorWall": "#f1f5f9"},
+	# Lokal
+	{"id": "warteg", "cat": "local", "name": "Warteg", "w": 1, "h": 1, "cost": 120, "pop": 14, "heightZ": 14, "colorRoof": "#0284c7", "colorWall": "#fef3c7"},
+	{"id": "minimarket", "cat": "local", "name": "Indomaret", "w": 1, "h": 1, "cost": 160, "pop": 18, "heightZ": 15, "colorRoof": "#dc2626", "colorWall": "#eff6ff"},
+	{"id": "masjid", "cat": "local", "name": "Masjid Agung", "w": 2, "h": 2, "cost": 320, "pop": 30, "heightZ": 24, "colorRoof": "#15803d", "colorWall": "#f8fafc"},
+	{"id": "pasar", "cat": "local", "name": "Pasar", "w": 2, "h": 2, "cost": 260, "pop": 42, "heightZ": 16, "colorRoof": "#c2410c", "colorWall": "#ffedd5"},
+	{"id": "spbu", "cat": "local", "name": "SPBU", "w": 2, "h": 1, "cost": 240, "pop": 10, "heightZ": 13, "colorRoof": "#dc2626", "colorWall": "#ffffff"},
+	{"id": "angkringan", "cat": "local", "name": "Angkringan", "w": 1, "h": 1, "cost": 90, "pop": 12, "heightZ": 11, "colorRoof": "#d97706", "colorWall": "#fef3c7"},
+	# Umum
+	{"id": "hospital", "cat": "public", "name": "RS Kota", "w": 2, "h": 2, "cost": 450, "pop": 40, "heightZ": 28, "colorRoof": "#ef4444", "colorWall": "#ffffff"},
+	{"id": "school", "cat": "public", "name": "Sekolah", "w": 2, "h": 2, "cost": 300, "pop": 35, "heightZ": 20, "colorRoof": "#0369a1", "colorWall": "#f0f9ff"},
+	{"id": "park", "cat": "public", "name": "Taman Kota", "w": 1, "h": 1, "cost": 90, "pop": 10, "heightZ": 8, "colorRoof": "#22c55e", "colorWall": "#dcfce7"},
+	{"id": "library", "cat": "public", "name": "Perpustakaan", "w": 2, "h": 1, "cost": 240, "pop": 20, "heightZ": 19, "colorRoof": "#7c3aed", "colorWall": "#f5f3ff"},
+	{"id": "bookstore", "cat": "public", "name": "Toko Buku", "w": 1, "h": 1, "cost": 150, "pop": 14, "heightZ": 16, "colorRoof": "#15803d", "colorWall": "#ecfdf5"},
+	# Kuliner
+	{"id": "cafe", "cat": "food", "name": "Kafe Kopi", "w": 1, "h": 1, "cost": 170, "pop": 16, "heightZ": 15, "colorRoof": "#78350f", "colorWall": "#fef3c7"},
+	{"id": "ramen", "cat": "food", "name": "Mie / Ramen", "w": 1, "h": 1, "cost": 160, "pop": 16, "heightZ": 14, "colorRoof": "#b91c1c", "colorWall": "#fffbeb"},
+	{"id": "bakery", "cat": "food", "name": "Toko Roti", "w": 1, "h": 1, "cost": 150, "pop": 15, "heightZ": 14, "colorRoof": "#ea580c", "colorWall": "#fff7ed"},
+	# Langka
+	{"id": "clocktower", "cat": "rare", "name": "Menara Jam", "w": 1, "h": 1, "cost": 480, "pop": 25, "heightZ": 42, "colorRoof": "#9a3412", "colorWall": "#fef3c7"},
+	{"id": "temple", "cat": "rare", "name": "Kuil / Candi", "w": 2, "h": 2, "cost": 520, "pop": 32, "heightZ": 30, "colorRoof": "#475569", "colorWall": "#e2e8f0"},
+	{"id": "arcade", "cat": "rare", "name": "Arcade", "w": 2, "h": 1, "cost": 420, "pop": 36, "heightZ": 22, "colorRoof": "#7e22ce", "colorWall": "#f3e8ff"},
+	{"id": "stadium", "cat": "rare", "name": "Stadion", "w": 3, "h": 2, "cost": 900, "pop": 150, "heightZ": 24, "colorRoof": "#0f766e", "colorWall": "#f8fafc"},
 ]
 
 @export var camera_rig_path: NodePath
@@ -59,18 +87,16 @@ var _active_train: TrainController = null
 var _window_mats: Array = []
 var _update_downloaded_this_session: bool = false
 
-# State kota aktif (bisa diedit langsung + disimpan)
 var _city_data: Dictionary = {}
 var _grid_size: int = 18
 var _is_night: bool = false
 
-# State alat & HUD kontekstual
-var _active_tool: String = "build" # "build", "road", "pan", "info", "erase"
-var _road_brush: String = "road"   # "road", "rail", "river", "tree"
+var _active_tool: String = "build"
+var _road_brush: String = "road"
+var _active_category: String = "all"
 var _selected_catalog_idx: int = 0
 var _selected_building_idx: int = -1
 
-# Node UI yang dibangun bersih secara prosedural
 var _lbl_station: Label
 var _lbl_pop: Label
 var _lbl_cash: Label
@@ -78,7 +104,10 @@ var _lbl_toast: Label
 var _toast_timer: float = 0.0
 
 var _dock_buttons: Dictionary = {}
+var _cat_buttons: Dictionary = {}
 var _sub_build_panel: PanelContainer
+var _pal_scroll: ScrollContainer
+var _pal_hbox: HBoxContainer
 var _sub_road_panel: PanelContainer
 var _sub_world_panel: PanelContainer
 var _inspector_panel: PanelContainer
@@ -90,10 +119,8 @@ var _btn_night: Button
 var _btn_freebuild: Button
 var _btn_world: Button
 var _btn_update: Button
-var _build_item_buttons: Array = []
 var _road_brush_buttons: Dictionary = {}
 
-# Cursor 3D highlight
 var _cursor_mesh: MeshInstance3D = null
 
 func _ready() -> void:
@@ -115,7 +142,6 @@ func _ready() -> void:
 	_create_cursor_mesh()
 	_wire_updater_ui()
 
-	# Muat save lokal jika ada, lalu cek blueprint update terbaru, atau kota contoh
 	if FileAccess.file_exists(LOCAL_SAVE_PATH):
 		load_city_from_file(LOCAL_SAVE_PATH)
 	else:
@@ -133,7 +159,7 @@ func _process(delta: float) -> void:
 			_lbl_toast.visible = false
 
 # ============================================================================
-# MODERN MOBILE-FIRST POCKET CITY HUD (Safe Area + Floating Pills + Context Dock)
+# MODERN MOBILE-FIRST HUD (Full-Rect VBox agar Dock Bawah 100% selalu terlihat!)
 # ============================================================================
 func _make_pill_style(bg: Color, radius: int = 16, border_col: Color = Color(1, 1, 1, 0.14), border_w: int = 1) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -147,29 +173,28 @@ func _make_pill_style(bg: Color, radius: int = 16, border_col: Color = Color(1, 
 	sb.border_width_right = border_w
 	sb.border_width_bottom = border_w
 	sb.border_color = border_col
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
 	sb.shadow_color = Color(0, 0, 0, 0.25)
-	sb.shadow_size = 6
+	sb.shadow_size = 5
 	return sb
 
-func _style_button(btn: Button, active: bool = false, accent: Color = Color("#2563eb")) -> void:
+func _style_button(btn: Button, active: bool = false, accent: Color = Color("#2563eb"), font_sz: int = 14) -> void:
 	var normal_bg := accent if active else Color(0.14, 0.18, 0.25, 0.92)
 	var hover_bg := accent.lightened(0.12) if active else Color(0.20, 0.25, 0.34, 0.96)
 	var pressed_bg := accent.darkened(0.12) if active else Color(0.10, 0.14, 0.20, 0.98)
-	btn.add_theme_stylebox_override("normal", _make_pill_style(normal_bg, 12, Color(1, 1, 1, 0.25 if active else 0.10)))
+	btn.add_theme_stylebox_override("normal", _make_pill_style(normal_bg, 12, Color(1, 1, 1, 0.35 if active else 0.10), 2 if active else 1))
 	btn.add_theme_stylebox_override("hover", _make_pill_style(hover_bg, 12, Color(1, 1, 1, 0.3)))
 	btn.add_theme_stylebox_override("pressed", _make_pill_style(pressed_bg, 12, Color(1, 1, 1, 0.3)))
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	btn.add_theme_color_override("font_color", Color.WHITE)
-	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_font_size_override("font_size", font_sz)
 
 func _build_mobile_hud() -> void:
-	# Bersihkan node lama kecuali FileDialog dan UpdateOverlay
 	for c in hud_layer.get_children():
-		if c != file_dialog and c != update_overlay:
+		if c != file_dialog:
 			c.queue_free()
 
 	var root := Control.new()
@@ -177,60 +202,62 @@ func _build_mobile_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(root)
-	if update_overlay != null:
-		hud_layer.move_child(update_overlay, hud_layer.get_child_count() - 1)
 
-	# --- TOP BAR (Floating safe-area margin) ---
-	var top_margin := MarginContainer.new()
-	top_margin.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top_margin.add_theme_constant_override("margin_left", 18)
-	top_margin.add_theme_constant_override("margin_right", 18)
-	top_margin.add_theme_constant_override("margin_top", 14)
-	top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(top_margin)
+	# Full-screen Safe Margin + VBox (Top Bar -> Expanding Map Spacer -> Bottom Dock)
+	var screen_margin := MarginContainer.new()
+	screen_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen_margin.add_theme_constant_override("margin_left", 16)
+	screen_margin.add_theme_constant_override("margin_right", 16)
+	screen_margin.add_theme_constant_override("margin_top", 12)
+	screen_margin.add_theme_constant_override("margin_bottom", 12)
+	screen_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(screen_margin)
 
+	var main_vbox := VBoxContainer.new()
+	main_vbox.add_theme_constant_override("separation", 8)
+	main_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen_margin.add_child(main_vbox)
+
+	# --- 1. TOP BAR ---
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 10)
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_margin.add_child(top_row)
+	main_vbox.add_child(top_row)
 
-	# Pill info kiri
 	var info_pill := PanelContainer.new()
 	info_pill.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.88), 16))
 	top_row.add_child(info_pill)
 
 	var info_hbox := HBoxContainer.new()
-	info_hbox.add_theme_constant_override("separation", 14)
+	info_hbox.add_theme_constant_override("separation", 12)
 	info_pill.add_child(info_hbox)
 
 	_lbl_station = Label.new()
-	_lbl_station.text = "Zayn Town"
-	_lbl_station.add_theme_font_size_override("font_size", 16)
+	_lbl_station.text = "Stasiun Moyori"
+	_lbl_station.add_theme_font_size_override("font_size", 15)
 	_lbl_station.add_theme_color_override("font_color", Color("#fef08a"))
 	info_hbox.add_child(_lbl_station)
 
 	_lbl_pop = Label.new()
-	_lbl_pop.text = "Pop: 0"
-	_lbl_pop.add_theme_font_size_override("font_size", 15)
+	_lbl_pop.text = "Warga: 0"
+	_lbl_pop.add_theme_font_size_override("font_size", 14)
 	_lbl_pop.add_theme_color_override("font_color", Color("#e2e8f0"))
 	info_hbox.add_child(_lbl_pop)
 
 	_lbl_cash = Label.new()
-	_lbl_cash.text = "$0"
-	_lbl_cash.add_theme_font_size_override("font_size", 15)
+	_lbl_cash.text = "Gratis"
+	_lbl_cash.add_theme_font_size_override("font_size", 14)
 	_lbl_cash.add_theme_color_override("font_color", Color("#86efac"))
 	info_hbox.add_child(_lbl_cash)
 
-	# Spacer tengah (biar bisa di-tap ke map)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_row.add_child(spacer)
+	var top_spacer := Control.new()
+	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(top_spacer)
 
-	# Tombol Putar Kamera & Menu Dunia di kanan atas
 	var btn_rot := Button.new()
 	btn_rot.text = "Putar 45°"
-	btn_rot.custom_minimum_size = Vector2(92, 42)
+	btn_rot.custom_minimum_size = Vector2(88, 38)
 	_style_button(btn_rot, false)
 	btn_rot.pressed.connect(func():
 		if _camera_rig != null:
@@ -238,39 +265,151 @@ func _build_mobile_hud() -> void:
 	)
 	top_row.add_child(btn_rot)
 
-	_btn_world = Button.new()
-	_btn_world.text = "Menu Dunia"
-	_btn_world.custom_minimum_size = Vector2(114, 42)
-	_style_button(_btn_world, false, Color("#0f766e"))
-	_btn_world.pressed.connect(_toggle_world_menu)
-	top_row.add_child(_btn_world)
+	var btn_world := Button.new()
+	btn_world.text = "Menu Dunia"
+	btn_world.custom_minimum_size = Vector2(108, 38)
+	_style_button(btn_world, false, Color("#0f766e"))
+	btn_world.pressed.connect(_toggle_world_menu)
+	top_row.add_child(btn_world)
 
-	# --- TOAST NOTIFIKASI TENGAH ATAS ---
+	# --- 2. MIDDLE EXPANDING SPACER (Area sentuh bebas ke peta 3D) ---
+	var mid_spacer := Control.new()
+	mid_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(mid_spacer)
+
+	# --- 3. BOTTOM CONTEXTUAL DRAWERS + 1-LINE DOCK (Selalu di dalam layar!) ---
+	# Sub-drawer Bangun (Tab Kategori + Palet 27 Bangunan)
+	_sub_build_panel = PanelContainer.new()
+	_sub_build_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.90), 16))
+	main_vbox.add_child(_sub_build_panel)
+
+	var build_vbox := VBoxContainer.new()
+	build_vbox.add_theme_constant_override("separation", 6)
+	_sub_build_panel.add_child(build_vbox)
+
+	# Baris Tab Kategori
+	var cat_hbox := HBoxContainer.new()
+	cat_hbox.add_theme_constant_override("separation", 6)
+	build_vbox.add_child(cat_hbox)
+
+	_cat_buttons.clear()
+	for cat_def in CATEGORIES:
+		var cb := Button.new()
+		cb.text = cat_def["label"]
+		cb.custom_minimum_size = Vector2(76, 30)
+		var cid: String = cat_def["id"]
+		cb.pressed.connect(func(): _set_category(cid))
+		cat_hbox.add_child(cb)
+		_cat_buttons[cid] = cb
+
+	# Baris Palet Bangunan dengan tombol geser cepat ◄ / ► + ScrollContainer
+	var pal_row := HBoxContainer.new()
+	pal_row.add_theme_constant_override("separation", 6)
+	build_vbox.add_child(pal_row)
+
+	var btn_left := Button.new()
+	btn_left.text = "◀"
+	btn_left.custom_minimum_size = Vector2(36, 48)
+	_style_button(btn_left, false, Color("#334155"), 14)
+	btn_left.pressed.connect(func(): _pal_scroll.scroll_horizontal = maxi(0, _pal_scroll.scroll_horizontal - 260))
+	pal_row.add_child(btn_left)
+
+	_pal_scroll = ScrollContainer.new()
+	_pal_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pal_scroll.custom_minimum_size = Vector2(0, 52)
+	_pal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	pal_row.add_child(_pal_scroll)
+
+	_pal_hbox = HBoxContainer.new()
+	_pal_hbox.add_theme_constant_override("separation", 6)
+	_pal_scroll.add_child(_pal_hbox)
+
+	var btn_right := Button.new()
+	btn_right.text = "▶"
+	btn_right.custom_minimum_size = Vector2(36, 48)
+	_style_button(btn_right, false, Color("#334155"), 14)
+	btn_right.pressed.connect(func(): _pal_scroll.scroll_horizontal += 260)
+	pal_row.add_child(btn_right)
+
+	# Sub-drawer Jalan & Alam
+	_sub_road_panel = PanelContainer.new()
+	_sub_road_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_sub_road_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.92), 16))
+	_sub_road_panel.visible = false
+	main_vbox.add_child(_sub_road_panel)
+
+	var road_hbox := HBoxContainer.new()
+	road_hbox.add_theme_constant_override("separation", 8)
+	_sub_road_panel.add_child(road_hbox)
+
+	_road_brush_buttons.clear()
+	for brush_def in [
+		{"id": "road", "label": "Jalan Aspal"},
+		{"id": "rail", "label": "Rel Cabang"},
+		{"id": "river", "label": "Sungai"},
+		{"id": "tree", "label": "Pohon"},
+	]:
+		var rb := Button.new()
+		rb.text = brush_def["label"]
+		rb.custom_minimum_size = Vector2(104, 40)
+		var bid: String = brush_def["id"]
+		rb.pressed.connect(func(): _select_road_brush(bid))
+		road_hbox.add_child(rb)
+		_road_brush_buttons[bid] = rb
+
+	# Main 1-Line Bottom Dock
+	var dock_panel := PanelContainer.new()
+	dock_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	dock_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.06, 0.09, 0.14, 0.94), 18))
+	main_vbox.add_child(dock_panel)
+
+	var dock_hbox := HBoxContainer.new()
+	dock_hbox.add_theme_constant_override("separation", 8)
+	dock_panel.add_child(dock_hbox)
+
+	_dock_buttons.clear()
+	for tool_def in [
+		{"id": "build", "label": "Bangun"},
+		{"id": "road", "label": "Jalan & Alam"},
+		{"id": "pan", "label": "Geser"},
+		{"id": "info", "label": "Info"},
+		{"id": "erase", "label": "Hapus"},
+	]:
+		var tb := Button.new()
+		tb.text = tool_def["label"]
+		tb.custom_minimum_size = Vector2(102, 40)
+		var tid: String = tool_def["id"]
+		tb.pressed.connect(func(): _set_active_tool(tid))
+		dock_hbox.add_child(tb)
+		_dock_buttons[tid] = tb
+
+	# --- FLOATING OVERLAYS (Toast, Menu Dunia, Inspector) ---
 	_lbl_toast = Label.new()
 	_lbl_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_lbl_toast.offset_top = 72
-	_lbl_toast.offset_left = -220
-	_lbl_toast.offset_right = 220
+	_lbl_toast.offset_top = 64
+	_lbl_toast.offset_left = -200
+	_lbl_toast.offset_right = 200
 	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lbl_toast.add_theme_font_size_override("font_size", 15)
+	_lbl_toast.add_theme_font_size_override("font_size", 14)
 	_lbl_toast.add_theme_color_override("font_color", Color.WHITE)
 	_lbl_toast.add_theme_stylebox_override("normal", _make_pill_style(Color(0.08, 0.12, 0.18, 0.92), 14))
 	_lbl_toast.visible = false
 	_lbl_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_lbl_toast)
 
-	# --- MENU DUNIA (Popover kanan atas) ---
 	_sub_world_panel = PanelContainer.new()
 	_sub_world_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_sub_world_panel.offset_top = 68
-	_sub_world_panel.offset_right = -18
-	_sub_world_panel.offset_left = -235
+	_sub_world_panel.offset_top = 60
+	_sub_world_panel.offset_right = -16
+	_sub_world_panel.offset_left = -220
 	_sub_world_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.94), 16))
 	_sub_world_panel.visible = false
 	root.add_child(_sub_world_panel)
 
 	var world_vbox := VBoxContainer.new()
-	world_vbox.add_theme_constant_override("separation", 8)
+	world_vbox.add_theme_constant_override("separation", 6)
 	_sub_world_panel.add_child(world_vbox)
 
 	var btn_save := Button.new()
@@ -323,13 +462,11 @@ func _build_mobile_hud() -> void:
 	_btn_update.pressed.connect(_on_update_button_pressed)
 	world_vbox.add_child(_btn_update)
 
-	# --- INSPECTOR CARD (Muncul saat tap bangunan di mode Info) ---
 	_inspector_panel = PanelContainer.new()
-	_inspector_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_inspector_panel.offset_bottom = -96
-	_inspector_panel.offset_top = -205
-	_inspector_panel.offset_left = -200
-	_inspector_panel.offset_right = 200
+	_inspector_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_inspector_panel.offset_top = 72
+	_inspector_panel.offset_left = -195
+	_inspector_panel.offset_right = 195
 	_inspector_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.95), 16, Color("#38bdf8"), 2))
 	_inspector_panel.visible = false
 	root.add_child(_inspector_panel)
@@ -340,13 +477,13 @@ func _build_mobile_hud() -> void:
 
 	_lbl_insp_title = Label.new()
 	_lbl_insp_title.text = "Bangunan"
-	_lbl_insp_title.add_theme_font_size_override("font_size", 17)
+	_lbl_insp_title.add_theme_font_size_override("font_size", 16)
 	_lbl_insp_title.add_theme_color_override("font_color", Color("#fef08a"))
 	insp_vbox.add_child(_lbl_insp_title)
 
 	_lbl_insp_meta = Label.new()
 	_lbl_insp_meta.text = "Lv.1"
-	_lbl_insp_meta.add_theme_font_size_override("font_size", 14)
+	_lbl_insp_meta.add_theme_font_size_override("font_size", 13)
 	_lbl_insp_meta.add_theme_color_override("font_color", Color("#cbd5e1"))
 	insp_vbox.add_child(_lbl_insp_meta)
 
@@ -373,101 +510,42 @@ func _build_mobile_hud() -> void:
 	btn_insp_close.pressed.connect(func(): _inspector_panel.visible = false)
 	insp_btns.add_child(btn_insp_close)
 
-	# --- BOTTOM DOCK WRAPPER (Contextual Sub-drawer + 1-Line Main Dock) ---
-	var bot_margin := MarginContainer.new()
-	bot_margin.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bot_margin.add_theme_constant_override("margin_left", 16)
-	bot_margin.add_theme_constant_override("margin_right", 16)
-	bot_margin.add_theme_constant_override("margin_bottom", 14)
-	bot_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(bot_margin)
+	_set_category("all")
+	_set_active_tool("build")
+	_select_road_brush("road")
 
-	var bot_vbox := VBoxContainer.new()
-	bot_vbox.add_theme_constant_override("separation", 8)
-	bot_vbox.alignment = BoxContainer.ALIGNMENT_END
-	bot_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot_margin.add_child(bot_vbox)
+func _set_category(cat_id: String) -> void:
+	_active_category = cat_id
+	for cid in _cat_buttons.keys():
+		_style_button(_cat_buttons[cid], cid == cat_id, Color("#0f766e"), 13)
+	_rebuild_palette_buttons()
 
-	# Sub-drawer 1: Palet Bangunan (Scrollable horizontal)
-	_sub_build_panel = PanelContainer.new()
-	_sub_build_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.90), 16))
-	bot_vbox.add_child(_sub_build_panel)
-
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 58)
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_sub_build_panel.add_child(scroll)
-
-	var pal_hbox := HBoxContainer.new()
-	pal_hbox.add_theme_constant_override("separation", 8)
-	scroll.add_child(pal_hbox)
-
-	_build_item_buttons.clear()
+func _rebuild_palette_buttons() -> void:
+	for c in _pal_hbox.get_children():
+		c.queue_free()
+	var first_visible := -1
+	var selected_still_visible := false
 	for i in range(CATALOG.size()):
 		var item: Dictionary = CATALOG[i]
+		if _active_category != "all" and str(item["cat"]) != _active_category:
+			continue
+		if first_visible == -1:
+			first_visible = i
+		if i == _selected_catalog_idx:
+			selected_still_visible = true
 		var b := Button.new()
 		b.text = "%s (%dx%d)
 $%d" % [item["name"], item["w"], item["h"], item["cost"]]
-		b.custom_minimum_size = Vector2(118, 52)
+		b.custom_minimum_size = Vector2(116, 48)
 		var idx := i
+		var accent := Color(str(item["colorRoof"]))
+		_style_button(b, idx == _selected_catalog_idx, accent, 13)
 		b.pressed.connect(func(): _select_catalog_item(idx))
-		pal_hbox.add_child(b)
-		_build_item_buttons.append(b)
-
-	# Sub-drawer 2: Kuas Jalan / Rel / Sungai / Hutan
-	_sub_road_panel = PanelContainer.new()
-	_sub_road_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_sub_road_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.92), 16))
-	_sub_road_panel.visible = false
-	bot_vbox.add_child(_sub_road_panel)
-
-	var road_hbox := HBoxContainer.new()
-	road_hbox.add_theme_constant_override("separation", 8)
-	_sub_road_panel.add_child(road_hbox)
-
-	for brush_def in [
-		{"id": "road", "label": "Jalan Aspal"},
-		{"id": "rail", "label": "Rel Cabang"},
-		{"id": "river", "label": "Sungai"},
-		{"id": "tree", "label": "Pohon"},
-	]:
-		var rb := Button.new()
-		rb.text = brush_def["label"]
-		rb.custom_minimum_size = Vector2(106, 42)
-		var bid: String = brush_def["id"]
-		rb.pressed.connect(func(): _select_road_brush(bid))
-		road_hbox.add_child(rb)
-		_road_brush_buttons[bid] = rb
-
-	# Main 1-Line Bottom Dock
-	var dock_panel := PanelContainer.new()
-	dock_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	dock_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.06, 0.09, 0.14, 0.94), 18))
-	bot_vbox.add_child(dock_panel)
-
-	var dock_hbox := HBoxContainer.new()
-	dock_hbox.add_theme_constant_override("separation", 8)
-	dock_panel.add_child(dock_hbox)
-
-	for tool_def in [
-		{"id": "build", "label": "Bangun"},
-		{"id": "road", "label": "Jalan & Alam"},
-		{"id": "pan", "label": "Geser"},
-		{"id": "info", "label": "Info"},
-		{"id": "erase", "label": "Hapus"},
-	]:
-		var tb := Button.new()
-		tb.text = tool_def["label"]
-		tb.custom_minimum_size = Vector2(104, 44)
-		var tid: String = tool_def["id"]
-		tb.pressed.connect(func(): _set_active_tool(tid))
-		dock_hbox.add_child(tb)
-		_dock_buttons[tid] = tb
-
-	_set_active_tool("build")
-	_select_catalog_item(0)
-	_select_road_brush("road")
+		_pal_hbox.add_child(b)
+	if not selected_still_visible and first_visible != -1:
+		_selected_catalog_idx = first_visible
+		_rebuild_palette_buttons()
+	_pal_scroll.scroll_horizontal = 0
 
 func _set_active_tool(tool_id: String) -> void:
 	_active_tool = tool_id
@@ -477,18 +555,16 @@ func _set_active_tool(tool_id: String) -> void:
 	_sub_road_panel.visible = (tool_id == "road")
 	for tid in _dock_buttons.keys():
 		var col := Color("#dc2626") if tid == "erase" else Color("#2563eb")
-		_style_button(_dock_buttons[tid], tid == tool_id, col)
+		_style_button(_dock_buttons[tid], tid == tool_id, col, 14)
 
 func _select_catalog_item(idx: int) -> void:
 	_selected_catalog_idx = idx
-	for i in range(_build_item_buttons.size()):
-		var accent := Color(str(CATALOG[i]["colorRoof"]))
-		_style_button(_build_item_buttons[i], i == idx, accent)
+	_rebuild_palette_buttons()
 
 func _select_road_brush(brush_id: String) -> void:
 	_road_brush = brush_id
 	for bid in _road_brush_buttons.keys():
-		_style_button(_road_brush_buttons[bid], bid == brush_id, Color("#0284c7"))
+		_style_button(_road_brush_buttons[bid], bid == brush_id, Color("#0284c7"), 14)
 
 func _toggle_world_menu() -> void:
 	_sub_world_panel.visible = not _sub_world_panel.visible
@@ -616,7 +692,6 @@ func _try_place_building(gx: int, gy: int) -> void:
 		_show_toast("Kas kurang! Butuh $%d" % cost)
 		return
 
-	# Cek bentrok dengan stasiun, rel utama, sungai, atau bangunan lain
 	for dx in range(bw):
 		for dy in range(bh):
 			var tx := gx + dx
@@ -631,7 +706,6 @@ func _try_place_building(gx: int, gy: int) -> void:
 				_show_toast("Tidak bisa membangun di atas sungai!")
 				return
 
-	# Bersihkan pohon/jalan di petak bangunan baru
 	for dx in range(bw):
 		for dy in range(bh):
 			_remove_tile_from_list("customTreeTiles", gx + dx, gy + dy)
@@ -800,7 +874,7 @@ func _recalc_stats() -> void:
 	_update_hud_stats()
 
 func _update_hud_stats() -> void:
-	var station_name := str(_city_data.get("stationName", "Stasiun Moyori"))
+	var station_name := str(_city_data.get("stationName", "Zayn Town"))
 	var stats: Dictionary = _city_data.get("stats", {})
 	var pop := int(stats.get("population", 0))
 	var free_build := bool(_city_data.get("freeBuild", true))
@@ -896,7 +970,6 @@ func _rebuild_world_meshes(reset_cam: bool) -> void:
 
 func _build_ground(grid_size: int) -> void:
 	var size_world := grid_size * TILE_SIZE
-	# Lapisan tanah coklat di bawah (efek diorama)
 	var base := MeshInstance3D.new()
 	var base_box := BoxMesh.new()
 	base_box.size = Vector3(size_world + 1.4, 1.2, size_world + 1.4)
@@ -908,7 +981,6 @@ func _build_ground(grid_size: int) -> void:
 	base.material_override = earth_mat
 	city_root.add_child(base)
 
-	# Lapisan rumput hijau segar di atas
 	var grass := MeshInstance3D.new()
 	var gbox := BoxMesh.new()
 	gbox.size = Vector3(size_world + 1.6, 0.24, size_world + 1.6)
@@ -1124,7 +1196,6 @@ func _build_building(b: Dictionary) -> void:
 	var bh_world := gh * TILE_SIZE * 0.84
 
 	if bid == "park":
-		# Taman hijau dengan 2 pohon kecil
 		var pad := MeshInstance3D.new()
 		var pbox := BoxMesh.new()
 		pbox.size = Vector3(bw_world, 0.14, bh_world)
@@ -1153,7 +1224,6 @@ func _build_building(b: Dictionary) -> void:
 	body.position = Vector3(0.0, world_h * 0.5, 0.0)
 	holder.add_child(body)
 
-	# Pita jendela bertingkat (menyala saat Mode Malam!)
 	var floors := maxi(1, int(world_h / 0.85))
 	for fl in range(floors):
 		var wy := 0.45 + fl * 0.82
@@ -1174,7 +1244,7 @@ func _build_building(b: Dictionary) -> void:
 	roof.position = Vector3(0.0, world_h + 0.08, 0.0)
 	holder.add_child(roof)
 
-	if bid == "masjid":
+	if bid == "masjid" or bid == "stadium":
 		var dome := MeshInstance3D.new()
 		var sp := SphereMesh.new()
 		sp.radius = minf(gw, gh) * TILE_SIZE * 0.32
@@ -1183,11 +1253,11 @@ func _build_building(b: Dictionary) -> void:
 		dome.material_override = roof_mat
 		dome.position = Vector3(0.0, world_h + sp.radius * 0.65, 0.0)
 		holder.add_child(dome)
-	elif bid == "skyscraper" or bid == "clocktower":
+	elif bid == "skyscraper" or bid == "clocktower" or bid == "temple":
 		var spire := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 0.04
-		cyl.bottom_radius = 0.16
+		cyl.bottom_radius = 0.18
 		cyl.height = 1.25
 		spire.mesh = cyl
 		spire.material_override = roof_mat
