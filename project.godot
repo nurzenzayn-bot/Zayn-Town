@@ -9,6 +9,7 @@ config/name="Zayn Town"
 config/description="Zayn Town — Game simulasi kota stasiun 3D berbasis Godot 4 dengan dukungan impor JSON dan pembaruan in-app langsung dari GitHub."
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
+config/icon="res://icon.png"
 
 [display]
 

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="icon.png" alt="Zayn Town Icon" width="120" />
+
 # 🚆 Zayn Town
 
 **Bangun & jelajahi kota stasiun 3D impianmu di PC maupun Android.**
