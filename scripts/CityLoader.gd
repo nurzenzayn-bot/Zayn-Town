@@ -1344,14 +1344,9 @@ func _on_download_update_pressed() -> void:
 	_updater.download_latest_commit()
 
 func _on_apply_update_pressed() -> void:
-	if _updater == null or not _updater.can_apply_to_project():
+	if _updater == null:
 		return
-	var copied: int = _updater.apply_to_project()
-	if copied > 0:
-		update_status_text.text = "[color=#4ade80]Berhasil menerapkan %d file ke proyek lokal![/color]\nMuat ulang scene atau jalankan ulang proyek di Godot 4 untuk melihat perubahan skrip/scene terbaru." % copied
-		btn_apply_update.disabled = true
-	else:
-		update_status_text.text = "[color=#f87171]Gagal menerapkan file ke proyek.[/color]"
+	_updater.open_downloaded_file()
 
 func _on_open_folder_pressed() -> void:
 	if _updater != null:
@@ -1359,31 +1354,33 @@ func _on_open_folder_pressed() -> void:
 
 func _on_open_github_pressed() -> void:
 	if _updater != null:
-		_updater.open_github_commit_url()
+		_updater.open_browser_download()
 
 func _on_updater_check_started() -> void:
 	btn_recheck_update.disabled = true
 	btn_download_update.disabled = true
 	btn_apply_update.visible = false
-	update_status_text.text = "Mengecek commit terbaru dari GitHub..."
+	update_status_text.text = "Mengecek rilis APK/installer terbaru di GitHub..."
 
 func _on_updater_check_completed(has_update: bool, info: Dictionary) -> void:
 	btn_recheck_update.disabled = false
+	var is_apk: bool = bool(info.get("is_apk", false))
+	var dl_label: String = "Download APK" if is_apk else "Download Update"
 	if has_update:
 		if _btn_world != null:
 			_btn_world.text = "Menu Dunia •"
 		if _btn_update != null:
 			_btn_update.text = "Update Baru!"
 		btn_download_update.disabled = false
-		btn_download_update.text = "Download Update"
-		_show_toast("Update baru tersedia di GitHub! Buka Menu Dunia.")
+		btn_download_update.text = dl_label
+		_show_toast("Update baru tersedia! Buka Menu Dunia → Update Baru!")
 	else:
 		if _btn_world != null:
 			_btn_world.text = "Menu Dunia"
 		if _btn_update != null:
 			_btn_update.text = "Cek Update"
 		btn_download_update.disabled = false
-		btn_download_update.text = "Unduh Ulang"
+		btn_download_update.text = "Unduh Ulang APK" if is_apk else "Unduh Ulang"
 	_render_commit_info(has_update, info)
 
 func _on_updater_check_failed(error_message: String) -> void:
@@ -1395,7 +1392,7 @@ func _on_updater_download_started() -> void:
 	update_progress_bar.visible = true
 	update_progress_bar.value = 0.0
 	update_progress_label.visible = true
-	update_progress_label.text = "Menghubungkan ke GitHub..."
+	update_progress_label.text = "Menghubungkan ke GitHub Releases..."
 
 func _on_updater_download_progress(downloaded_bytes: int, total_bytes: int) -> void:
 	if total_bytes > 0:
@@ -1410,34 +1407,31 @@ func _on_updater_download_progress(downloaded_bytes: int, total_bytes: int) -> v
 		update_progress_bar.value = 50.0
 		update_progress_label.text = "Mengunduh: %s..." % _format_bytes(downloaded_bytes)
 
-func _on_updater_download_completed(zip_path: String, extract_dir: String, info: Dictionary) -> void:
+func _on_updater_download_completed(file_path: String, _extract_dir: String, info: Dictionary) -> void:
 	_update_downloaded_this_session = true
+	var is_apk: bool = bool(info.get("is_apk", false))
+	var asset_name: String = str(info.get("asset_name", "update"))
+	var release_name: String = str(info.get("name", "Latest"))
 	btn_recheck_update.disabled = false
 	btn_download_update.disabled = false
-	btn_download_update.text = "Unduh Ulang"
+	btn_download_update.text = "Unduh Ulang APK" if is_apk else "Unduh Ulang"
 	if _btn_world != null:
 		_btn_world.text = "Menu Dunia"
 	if _btn_update != null:
 		_btn_update.text = "Cek Update"
+	btn_apply_update.visible = true
+	btn_apply_update.disabled = false
+	btn_apply_update.text = "Install APK" if is_apk else "Buka File"
 	update_progress_bar.value = 100.0
-	update_progress_label.text = "Selesai! Paket update berhasil diekstrak."
+	update_progress_label.text = "Selesai! %s siap dipasang." % asset_name
 
-	var short_sha: String = str(info.get("short_sha", ""))
-	var file_count: int = int(info.get("extracted_files", 0))
-	var msg: String = "[color=#4ade80]Update commit %s berhasil diunduh![/color]\n" % short_sha
-	msg += "Jumlah file diekstrak: %d\n" % file_count
-	msg += "File ZIP: [code]%s[/code]\n" % zip_path
-	msg += "Folder ekstrak: [code]%s[/code]\n" % extract_dir
-
-	var updated_bp: String = _updater.get_extracted_file_path("data/sample_city_godot4.json") if _updater != null else ""
-	if not updated_bp.is_empty():
-		load_city_from_file(updated_bp)
-		msg += "\n[color=#93c5fd]Data kota default telah dimuat ulang otomatis dari update terbaru.[/color]"
-
-	if _updater != null and _updater.can_apply_to_project():
-		btn_apply_update.visible = true
-		btn_apply_update.disabled = false
-		msg += "\nKlik [b]Terapkan ke Proyek[/b] untuk menyalin semua perubahan ke folder proyek Godot ini."
+	var msg: String = "[color=#4ade80]%s berhasil diunduh![/color]\n" % asset_name
+	msg += "Rilis: [b]%s[/b]\n" % release_name
+	msg += "Lokasi: [code]%s[/code]\n" % file_path
+	if is_apk:
+		msg += "\n[color=#93c5fd]Klik [b]Install APK[/b] untuk membuka installer, atau klik [b]Unduh di Browser[/b] jika Android memblokir pembukaan file langsung.[/color]"
+	else:
+		msg += "\n[color=#93c5fd]Klik [b]Buka File[/b] atau [b]Buka Folder[/b] untuk melihat file update terbaru.[/color]"
 
 	update_status_text.text = msg
 
@@ -1445,32 +1439,31 @@ func _on_updater_download_failed(error_message: String) -> void:
 	btn_recheck_update.disabled = false
 	btn_download_update.disabled = false
 	update_progress_label.text = "Unduhan gagal."
-	update_status_text.text = "[color=#f87171]Unduhan update gagal:[/color]\n%s" % error_message
+	update_status_text.text = "[color=#f87171]Unduhan update gagal:[/color]\n%s\n\n[color=#93c5fd]Anda juga bisa menekan 'Unduh di Browser'.[/color]" % error_message
 
 func _render_commit_info(has_update: bool, info: Dictionary) -> void:
-	var short_sha: String = str(info.get("short_sha", "-"))
-	var local_short: String = str(info.get("local_short_sha", ""))
-	var commit_msg: String = str(info.get("message", "-"))
-	var author: String = str(info.get("author", "-"))
-	var commit_date: String = str(info.get("date", "-"))
+	var release_name: String = str(info.get("name", "-"))
+	var local_name: String = str(info.get("local_name", ""))
+	var asset_name: String = str(info.get("asset_name", "-"))
+	var asset_size: int = int(info.get("asset_size", 0))
+	var updated_date: String = str(info.get("asset_updated", "-"))
 
 	var header: String = ""
 	if has_update:
-		header = "[color=#facc15][b]Commit baru tersedia di GitHub![/b][/color]\n"
+		header = "[color=#facc15][b]Rilis baru tersedia di GitHub![/b][/color]\n"
 	else:
-		header = "[color=#4ade80][b]Game sudah menggunakan commit terbaru.[/b][/color]\n"
+		header = "[color=#4ade80][b]Sudah menggunakan rilis terbaru.[/b][/color]\n"
 
-	var local_line: String = local_short if not local_short.is_empty() else "(belum tercatat)"
+	var local_line: String = local_name if not local_name.is_empty() else "(belum tercatat)"
 	var text: String = header
-	text += "\nVersi lokal: [code]%s[/code]" % local_line
-	text += "\nCommit terbaru: [code]%s[/code]" % short_sha
-	text += "\nPesan: %s" % commit_msg
-	text += "\nAuthor: %s" % author
-	text += "\nTanggal: %s" % commit_date
+	text += "\nTerpasang/tercatat: %s" % local_line
+	text += "\nRilis terbaru: [b]%s[/b]" % release_name
+	text += "\nFile: [code]%s[/code] (%s)" % [asset_name, _format_bytes(asset_size)]
+	text += "\nDiperbarui: %s" % updated_date
 
-	if _update_downloaded_this_session and _updater != null and _updater.can_apply_to_project():
+	if _update_downloaded_this_session:
 		btn_apply_update.visible = true
-		text += "\n\n[color=#93c5fd]Update sudah diekstrak. Klik 'Terapkan ke Proyek' jika belum diterapkan.[/color]"
+		text += "\n\n[color=#93c5fd]File sudah diunduh. Klik tombol Install APK / Buka File di bawah.[/color]"
 
 	update_status_text.text = text
 

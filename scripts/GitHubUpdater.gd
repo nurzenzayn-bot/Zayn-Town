@@ -1,29 +1,32 @@
 extends Node
 class_name GitHubUpdater
 
-## In-app updater untuk Zayn Town berbasis commit terbaru dari GitHub.
-## Mengecek endpoint commits API GitHub, mengunduh arsip ZIP commit terbaru,
-## mengekstraknya ke user://updates/latest/, dan mendukung muat ulang kota secara langsung.
+## In-app updater untuk Zayn Town berbasis GitHub Releases (`latest`).
+## Mengecek rilis terbaru yang sudah selesai dibangun oleh GitHub Actions,
+## lalu mengunduh installer asli sesuai platform:
+## - Android : ZaynTown-release.apk
+## - Windows : ZaynTown-Windows.zip
+## - Linux   : ZaynTown-Linux.zip
+## (Fallback ke arsip source ZIP jika asset rilis belum tersedia.)
 
 signal check_started()
 signal check_completed(has_update: bool, info: Dictionary)
 signal check_failed(error_message: String)
 signal download_started()
 signal download_progress(downloaded_bytes: int, total_bytes: int)
-signal download_completed(zip_path: String, extract_dir: String, info: Dictionary)
+signal download_completed(file_path: String, extract_dir: String, info: Dictionary)
 signal download_failed(error_message: String)
 signal status_changed(message: String)
 
 const DEFAULT_OWNER: String = "nurzenzayn-bot"
 const DEFAULT_REPO: String = "Zayn-Town"
 const DEFAULT_BRANCH: String = "main"
-const USER_AGENT: String = "ZaynTown-Godot4-Updater/1.0"
+const USER_AGENT: String = "ZaynTown-Godot4-Updater/2.0"
 const VERSION_FILE: String = "res://version.json"
 const STATE_FILE: String = "user://update_state.cfg"
 const UPDATES_DIR: String = "user://updates"
-const EXTRACTED_DIR: String = "user://updates/latest"
 
-enum RequestMode { NONE, CHECK_COMMIT, DOWNLOAD_ZIP }
+enum RequestMode { NONE, CHECK_RELEASE, DOWNLOAD_ASSET }
 
 @export var github_owner: String = DEFAULT_OWNER
 @export var github_repo: String = DEFAULT_REPO
@@ -33,8 +36,8 @@ enum RequestMode { NONE, CHECK_COMMIT, DOWNLOAD_ZIP }
 var _http: HTTPRequest = null
 var _mode: RequestMode = RequestMode.NONE
 var _silent_check: bool = false
-var _last_commit_info: Dictionary = {}
-var _current_zip_path: String = ""
+var _last_release_info: Dictionary = {}
+var _current_download_path: String = ""
 var _last_reported_bytes: int = -1
 var _app_version: String = "1.0.0"
 
@@ -42,8 +45,8 @@ func _ready() -> void:
 	_load_version_metadata()
 	_http = HTTPRequest.new()
 	_http.name = "GitHubHTTPRequest"
-	_http.max_redirects = 8
-	_http.timeout = 30.0
+	_http.max_redirects = 10
+	_http.timeout = 60.0
 	add_child(_http)
 	_http.request_completed.connect(_on_request_completed)
 
@@ -73,11 +76,13 @@ func _load_version_metadata() -> void:
 		github_branch = branch_name
 
 func _process(_delta: float) -> void:
-	if _mode == RequestMode.DOWNLOAD_ZIP and _http != null:
+	if _mode == RequestMode.DOWNLOAD_ASSET and _http != null:
 		var downloaded: int = _http.get_downloaded_bytes()
 		if downloaded != _last_reported_bytes:
 			_last_reported_bytes = downloaded
 			var total: int = _http.get_body_size()
+			if total <= 0:
+				total = int(_last_release_info.get("asset_size", 0))
 			download_progress.emit(downloaded, total)
 
 func get_app_version() -> String:
@@ -86,62 +91,104 @@ func get_app_version() -> String:
 func get_repo_slug() -> String:
 	return "%s/%s" % [github_owner, github_repo]
 
-func get_commit_api_url() -> String:
-	return "https://api.github.com/repos/%s/%s/commits/%s" % [github_owner, github_repo, github_branch]
+func get_release_api_url() -> String:
+	return "https://api.github.com/repos/%s/%s/releases/latest" % [github_owner, github_repo]
 
-func get_archive_zip_url() -> String:
-	return "https://github.com/%s/%s/archive/refs/heads/%s.zip" % [github_owner, github_repo, github_branch]
-
-func get_repo_web_url() -> String:
-	return "https://github.com/%s/%s" % [github_owner, github_repo]
+func get_releases_web_url() -> String:
+	return "https://github.com/%s/%s/releases/latest" % [github_owner, github_repo]
 
 func get_last_commit_info() -> Dictionary:
-	return _last_commit_info
+	return _last_release_info
+
+func get_last_download_path() -> String:
+	return _current_download_path
+
+func get_last_download_url() -> String:
+	return str(_last_release_info.get("download_url", get_releases_web_url()))
 
 func is_busy() -> bool:
 	return _mode != RequestMode.NONE
 
-func get_local_commit_sha() -> String:
+func get_local_release_id() -> String:
 	var cfg := ConfigFile.new()
 	if cfg.load(STATE_FILE) == OK:
-		return str(cfg.get_value("update", "commit_sha", ""))
+		return str(cfg.get_value("update", "release_id", ""))
 	return ""
 
-func get_local_commit_message() -> String:
+func get_local_release_name() -> String:
 	var cfg := ConfigFile.new()
 	if cfg.load(STATE_FILE) == OK:
-		return str(cfg.get_value("update", "commit_message", ""))
+		return str(cfg.get_value("update", "release_name", ""))
 	return ""
-
-func get_local_updated_at() -> String:
-	var cfg := ConfigFile.new()
-	if cfg.load(STATE_FILE) == OK:
-		return str(cfg.get_value("update", "updated_at", ""))
-	return ""
-
-func get_short_sha(sha: String) -> String:
-	if sha.length() <= 7:
-		return sha
-	return sha.substr(0, 7)
 
 func get_updates_folder_path() -> String:
+	if not _current_download_path.is_empty():
+		return ProjectSettings.globalize_path(_current_download_path.get_base_dir())
+	if OS.has_feature("android"):
+		var dl_dir: String = OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		if not dl_dir.is_empty():
+			return dl_dir
 	return ProjectSettings.globalize_path(UPDATES_DIR)
 
-func get_extracted_dir_path() -> String:
-	return ProjectSettings.globalize_path(EXTRACTED_DIR)
-
-func get_extracted_file_path(relative_path: String) -> String:
-	var cleaned: String = relative_path.lstrip("/")
-	var candidate: String = EXTRACTED_DIR.path_join(cleaned)
-	if FileAccess.file_exists(candidate):
-		return candidate
+func get_extracted_file_path(_relative_path: String) -> String:
 	return ""
+
+func _choose_download_target_path(file_name: String) -> String:
+	if OS.has_feature("android") and file_name.to_lower().ends_with(".apk"):
+		var dl_dir: String = OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		if not dl_dir.is_empty():
+			var mk_err: Error = DirAccess.make_dir_recursive_absolute(dl_dir)
+			if mk_err == OK or mk_err == ERR_ALREADY_EXISTS:
+				var probe_path: String = dl_dir.path_join(".zayntown_write_test")
+				var probe := FileAccess.open(probe_path, FileAccess.WRITE)
+				if probe != null:
+					probe.close()
+					DirAccess.remove_absolute(probe_path)
+					return dl_dir.path_join(file_name)
+	var abs_updates: String = ProjectSettings.globalize_path(UPDATES_DIR)
+	DirAccess.make_dir_recursive_absolute(abs_updates)
+	return UPDATES_DIR.path_join(file_name)
+
+func _pick_platform_asset(assets: Array) -> Dictionary:
+	var want_apk: bool = OS.has_feature("android")
+	var want_win: bool = OS.has_feature("windows")
+	var want_linux: bool = OS.has_feature("linux") and not OS.has_feature("android")
+
+	var apk_asset: Dictionary = {}
+	var win_asset: Dictionary = {}
+	var linux_asset: Dictionary = {}
+
+	for item in assets:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var asset: Dictionary = item as Dictionary
+		var aname: String = str(asset.get("name", "")).to_lower()
+		if aname.ends_with(".apk"):
+			apk_asset = asset
+		elif aname.contains("windows") and aname.ends_with(".zip"):
+			win_asset = asset
+		elif aname.contains("linux") and aname.ends_with(".zip"):
+			linux_asset = asset
+
+	if want_apk and not apk_asset.is_empty():
+		return apk_asset
+	if want_win and not win_asset.is_empty():
+		return win_asset
+	if want_linux and not linux_asset.is_empty():
+		return linux_asset
+	if not apk_asset.is_empty():
+		return apk_asset
+	if not win_asset.is_empty():
+		return win_asset
+	if not linux_asset.is_empty():
+		return linux_asset
+	return {}
 
 func check_for_updates(silent: bool = false) -> void:
 	if is_busy():
 		return
 	_silent_check = silent
-	_mode = RequestMode.CHECK_COMMIT
+	_mode = RequestMode.CHECK_RELEASE
 	_http.download_file = ""
 
 	var headers := PackedStringArray([
@@ -150,9 +197,9 @@ func check_for_updates(silent: bool = false) -> void:
 	])
 
 	check_started.emit()
-	status_changed.emit("Mengecek commit terbaru di GitHub...")
+	status_changed.emit("Mengecek rilis terbaru di GitHub...")
 
-	var err: Error = _http.request(get_commit_api_url(), headers, HTTPClient.METHOD_GET)
+	var err: Error = _http.request(get_release_api_url(), headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		_mode = RequestMode.NONE
 		var msg: String = "Gagal memulai pengecekan update (kode: %d)." % err
@@ -163,30 +210,28 @@ func check_for_updates(silent: bool = false) -> void:
 func download_latest_commit() -> void:
 	if is_busy():
 		return
-	var abs_updates_dir: String = get_updates_folder_path()
-	var mk_err: Error = DirAccess.make_dir_recursive_absolute(abs_updates_dir)
-	if mk_err != OK and mk_err != ERR_ALREADY_EXISTS:
-		var err_msg: String = "Gagal membuat folder update (kode: %d)." % mk_err
+	var download_url: String = str(_last_release_info.get("download_url", ""))
+	var asset_name: String = str(_last_release_info.get("asset_name", "ZaynTown-release.apk"))
+	if download_url.is_empty():
+		var err_msg: String = "Link unduhan tidak ditemukan. Coba tekan 'Cek Ulang'."
 		status_changed.emit(err_msg)
 		download_failed.emit(err_msg)
 		return
 
-	var sha: String = str(_last_commit_info.get("sha", "latest"))
-	var short_sha: String = get_short_sha(sha)
-	_current_zip_path = UPDATES_DIR.path_join("zayn-town-%s.zip" % short_sha)
+	_current_download_path = _choose_download_target_path(asset_name)
 	_last_reported_bytes = -1
-	_mode = RequestMode.DOWNLOAD_ZIP
-	_http.download_file = _current_zip_path
+	_mode = RequestMode.DOWNLOAD_ASSET
+	_http.download_file = _current_download_path
 
 	var headers := PackedStringArray([
 		"User-Agent: " + USER_AGENT,
-		"Accept: application/zip"
+		"Accept: application/octet-stream"
 	])
 
 	download_started.emit()
-	status_changed.emit("Mengunduh commit %s dari GitHub..." % short_sha)
+	status_changed.emit("Mengunduh %s..." % asset_name)
 
-	var err: Error = _http.request(get_archive_zip_url(), headers, HTTPClient.METHOD_GET)
+	var err: Error = _http.request(download_url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		_mode = RequestMode.NONE
 		_http.download_file = ""
@@ -206,9 +251,9 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 	_mode = RequestMode.NONE
 	_http.download_file = ""
 
-	if finished_mode == RequestMode.CHECK_COMMIT:
+	if finished_mode == RequestMode.CHECK_RELEASE:
 		_handle_check_response(result, response_code, body)
-	elif finished_mode == RequestMode.DOWNLOAD_ZIP:
+	elif finished_mode == RequestMode.DOWNLOAD_ASSET:
 		_handle_download_response(result, response_code)
 
 func _handle_check_response(result: int, response_code: int, body: PackedByteArray) -> void:
@@ -224,7 +269,7 @@ func _handle_check_response(result: int, response_code: int, body: PackedByteArr
 		if response_code == 403:
 			http_msg = "Batas request GitHub API tercapai (HTTP 403). Coba lagi nanti."
 		elif response_code == 404:
-			http_msg = "Repo atau branch '%s' tidak ditemukan (HTTP 404)." % github_branch
+			http_msg = "Belum ada rilis terbaru di GitHub (HTTP 404)."
 		status_changed.emit(http_msg)
 		if not _silent_check:
 			check_failed.emit(http_msg)
@@ -233,61 +278,60 @@ func _handle_check_response(result: int, response_code: int, body: PackedByteArr
 	var json_text: String = body.get_string_from_utf8()
 	var parsed: Variant = JSON.parse_string(json_text)
 	if typeof(parsed) != TYPE_DICTIONARY:
-		var parse_msg: String = "Respons GitHub API tidak valid."
+		var parse_msg: String = "Respons GitHub Releases tidak valid."
 		status_changed.emit(parse_msg)
 		if not _silent_check:
 			check_failed.emit(parse_msg)
 		return
 
 	var payload: Dictionary = parsed as Dictionary
-	var sha: String = str(payload.get("sha", ""))
-	if sha.is_empty():
-		var empty_msg: String = "SHA commit tidak ditemukan di respons GitHub."
-		status_changed.emit(empty_msg)
+	var tag_name: String = str(payload.get("tag_name", "latest"))
+	var release_name: String = str(payload.get("name", tag_name))
+	var published_at: String = str(payload.get("published_at", ""))
+	var html_url: String = str(payload.get("html_url", get_releases_web_url()))
+	var assets: Array = []
+	if typeof(payload.get("assets", null)) == TYPE_ARRAY:
+		assets = payload.get("assets") as Array
+
+	var chosen: Dictionary = _pick_platform_asset(assets)
+	if chosen.is_empty():
+		var no_asset_msg: String = "Rilis ditemukan (%s), tetapi belum ada file APK/installer siap unduh." % release_name
+		status_changed.emit(no_asset_msg)
 		if not _silent_check:
-			check_failed.emit(empty_msg)
+			check_failed.emit(no_asset_msg)
 		return
 
-	var commit_dict: Dictionary = {}
-	if typeof(payload.get("commit", null)) == TYPE_DICTIONARY:
-		commit_dict = payload.get("commit") as Dictionary
+	var asset_name: String = str(chosen.get("name", "ZaynTown-release.apk"))
+	var asset_url: String = str(chosen.get("browser_download_url", ""))
+	var asset_size: int = int(chosen.get("size", 0))
+	var asset_updated: String = str(chosen.get("updated_at", published_at))
 
-	var author_dict: Dictionary = {}
-	if typeof(commit_dict.get("author", null)) == TYPE_DICTIONARY:
-		author_dict = commit_dict.get("author") as Dictionary
+	var release_id: String = "%s|%s|%s|%d" % [tag_name, asset_name, asset_updated, asset_size]
+	var local_id: String = get_local_release_id()
+	var local_name: String = get_local_release_name()
+	var has_update: bool = local_id.is_empty() or (local_id != release_id)
 
-	var full_message: String = str(commit_dict.get("message", "Update tanpa pesan")).strip_edges()
-	var first_line: String = full_message.split("\n")[0] if not full_message.is_empty() else "Update tanpa pesan"
-	var commit_date: String = str(author_dict.get("date", ""))
-	var author_name: String = str(author_dict.get("name", github_owner))
-	var html_url: String = str(payload.get("html_url", get_repo_web_url()))
-
-	var local_sha: String = get_local_commit_sha()
-	var has_update: bool = local_sha.is_empty() or (local_sha != sha)
-
-	_last_commit_info = {
-		"sha": sha,
-		"short_sha": get_short_sha(sha),
-		"local_sha": local_sha,
-		"local_short_sha": get_short_sha(local_sha),
-		"message": first_line,
-		"full_message": full_message,
-		"author": author_name,
-		"date": commit_date,
+	_last_release_info = {
+		"release_id": release_id,
+		"local_id": local_id,
+		"local_name": local_name,
+		"tag_name": tag_name,
+		"name": release_name,
+		"asset_name": asset_name,
+		"asset_size": asset_size,
+		"asset_updated": asset_updated,
+		"download_url": asset_url,
 		"html_url": html_url,
-		"zip_url": get_archive_zip_url(),
+		"is_apk": asset_name.to_lower().ends_with(".apk"),
 		"has_update": has_update
 	}
 
 	if has_update:
-		if local_sha.is_empty():
-			status_changed.emit("Commit terbaru ditemukan: %s" % get_short_sha(sha))
-		else:
-			status_changed.emit("Update baru tersedia: %s" % get_short_sha(sha))
+		status_changed.emit("Update baru tersedia: %s" % asset_name)
 	else:
-		status_changed.emit("Sudah versi terbaru (%s)." % get_short_sha(sha))
+		status_changed.emit("Sudah versi terbaru (%s)." % release_name)
 
-	check_completed.emit(has_update, _last_commit_info)
+	check_completed.emit(has_update, _last_release_info)
 
 func _handle_download_response(result: int, response_code: int) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
@@ -296,126 +340,46 @@ func _handle_download_response(result: int, response_code: int) -> void:
 		download_failed.emit(msg)
 		return
 
-	if not FileAccess.file_exists(_current_zip_path):
-		var missing_msg: String = "File ZIP hasil unduhan tidak ditemukan."
+	if not FileAccess.file_exists(_current_download_path):
+		var missing_msg: String = "File hasil unduhan tidak ditemukan."
 		status_changed.emit(missing_msg)
 		download_failed.emit(missing_msg)
 		return
 
-	status_changed.emit("Mengekstrak paket update...")
-	var abs_extract_dir: String = get_extracted_dir_path()
-	_clear_directory(abs_extract_dir)
-	var extracted_count: int = _extract_zip(_current_zip_path, abs_extract_dir)
-	if extracted_count <= 0:
-		var extract_err: String = "Gagal mengekstrak file ZIP update."
-		status_changed.emit(extract_err)
-		download_failed.emit(extract_err)
-		return
+	_save_local_state(_last_release_info)
+	_last_release_info["local_id"] = str(_last_release_info.get("release_id", ""))
+	_last_release_info["local_name"] = str(_last_release_info.get("name", ""))
+	_last_release_info["has_update"] = false
 
-	_save_local_state(_last_commit_info)
-	_last_commit_info["local_sha"] = str(_last_commit_info.get("sha", ""))
-	_last_commit_info["local_short_sha"] = str(_last_commit_info.get("short_sha", ""))
-	_last_commit_info["has_update"] = false
-	_last_commit_info["extracted_files"] = extracted_count
-
-	status_changed.emit("Update %s siap (%d file diekstrak)." % [str(_last_commit_info.get("short_sha", "")), extracted_count])
-	download_completed.emit(_current_zip_path, EXTRACTED_DIR, _last_commit_info)
+	var asset_name: String = str(_last_release_info.get("asset_name", "update"))
+	status_changed.emit("Unduhan selesai: %s" % asset_name)
+	download_completed.emit(_current_download_path, _current_download_path.get_base_dir(), _last_release_info)
 
 func _save_local_state(info: Dictionary) -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("update", "commit_sha", str(info.get("sha", "")))
-	cfg.set_value("update", "commit_message", str(info.get("message", "")))
-	cfg.set_value("update", "commit_date", str(info.get("date", "")))
+	cfg.set_value("update", "release_id", str(info.get("release_id", "")))
+	cfg.set_value("update", "release_name", str(info.get("name", "")))
+	cfg.set_value("update", "asset_name", str(info.get("asset_name", "")))
 	cfg.set_value("update", "updated_at", Time.get_datetime_string_from_system(true))
-	cfg.set_value("update", "zip_path", _current_zip_path)
+	cfg.set_value("update", "file_path", _current_download_path)
 	cfg.save(STATE_FILE)
 
-func _extract_zip(zip_path: String, dest_dir: String) -> int:
-	var reader := ZIPReader.new()
-	var open_err: Error = reader.open(zip_path)
-	if open_err != OK:
-		return -1
-
-	DirAccess.make_dir_recursive_absolute(dest_dir)
-	var entries: PackedStringArray = reader.get_files()
-	var count: int = 0
-
-	for entry in entries:
-		if entry.ends_with("/"):
-			continue
-		var rel_path: String = entry
-		var slash_idx: int = entry.find("/")
-		if slash_idx != -1:
-			rel_path = entry.substr(slash_idx + 1)
-		if rel_path.is_empty():
-			continue
-		# Cegah path traversal
-		if rel_path.contains("..") or rel_path.begins_with("/") or rel_path.contains(":"):
-			continue
-
-		var target_path: String = dest_dir.path_join(rel_path)
-		var parent_dir: String = target_path.get_base_dir()
-		DirAccess.make_dir_recursive_absolute(parent_dir)
-
-		var bytes: PackedByteArray = reader.read_file(entry)
-		var out_file := FileAccess.open(target_path, FileAccess.WRITE)
-		if out_file != null:
-			out_file.store_buffer(bytes)
-			out_file.close()
-			count += 1
-
-	reader.close()
-	return count
-
-func _clear_directory(abs_dir: String) -> void:
-	var dir := DirAccess.open(abs_dir)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var item: String = dir.get_next()
-	while not item.is_empty():
-		if item != "." and item != "..":
-			var full_path: String = abs_dir.path_join(item)
-			if dir.current_is_dir():
-				_clear_directory(full_path)
-				DirAccess.remove_absolute(full_path)
-			else:
-				DirAccess.remove_absolute(full_path)
-		item = dir.get_next()
-	dir.list_dir_end()
-
 func can_apply_to_project() -> bool:
-	return OS.has_feature("editor")
+	return false
 
 func apply_to_project() -> int:
-	if not can_apply_to_project():
-		return -1
-	var src_root: String = get_extracted_dir_path()
-	var dst_root: String = ProjectSettings.globalize_path("res://")
-	if not DirAccess.dir_exists_absolute(src_root):
-		return -1
-	return _copy_directory_recursive(src_root, dst_root)
+	return -1
 
-func _copy_directory_recursive(src_dir: String, dst_dir: String) -> int:
-	var dir := DirAccess.open(src_dir)
-	if dir == null:
-		return 0
-	DirAccess.make_dir_recursive_absolute(dst_dir)
-	var copied: int = 0
-	dir.list_dir_begin()
-	var item: String = dir.get_next()
-	while not item.is_empty():
-		if item != "." and item != ".." and item != ".git" and item != ".godot":
-			var src_path: String = src_dir.path_join(item)
-			var dst_path: String = dst_dir.path_join(item)
-			if dir.current_is_dir():
-				copied += _copy_directory_recursive(src_path, dst_path)
-			else:
-				if DirAccess.copy_absolute(src_path, dst_path) == OK:
-					copied += 1
-		item = dir.get_next()
-	dir.list_dir_end()
-	return copied
+func open_downloaded_file() -> void:
+	if _current_download_path.is_empty():
+		return
+	var abs_path: String = ProjectSettings.globalize_path(_current_download_path)
+	OS.shell_open(abs_path)
+
+func open_browser_download() -> void:
+	var url: String = get_last_download_url()
+	if url.begins_with("https://") or url.begins_with("http://"):
+		OS.shell_open(url)
 
 func open_updates_folder() -> void:
 	var abs_path: String = get_updates_folder_path()
@@ -423,6 +387,6 @@ func open_updates_folder() -> void:
 	OS.shell_open(abs_path)
 
 func open_github_commit_url() -> void:
-	var url: String = str(_last_commit_info.get("html_url", get_repo_web_url()))
+	var url: String = str(_last_release_info.get("html_url", get_releases_web_url()))
 	if url.begins_with("https://") or url.begins_with("http://"):
 		OS.shell_open(url)

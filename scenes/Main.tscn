@@ -123,7 +123,7 @@ text = "Download Update"
 [node name="ApplyUpdateButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/ActionsRow"]
 visible = false
 layout_mode = 2
-text = "Terapkan ke Proyek"
+text = "Install / Buka File"
 
 [node name="RecheckButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/ActionsRow"]
 layout_mode = 2
@@ -139,11 +139,11 @@ theme_override_constants/separation = 8
 
 [node name="OpenFolderButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/FooterRow"]
 layout_mode = 2
-text = "Buka Folder Update"
+text = "Buka Folder"
 
 [node name="OpenGitHubButton" type="Button" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/FooterRow"]
 layout_mode = 2
-text = "Lihat di GitHub"
+text = "Unduh di Browser"
 
 [node name="Spacer2" type="Control" parent="HUD/UpdateOverlay/Center/Panel/Margin/VBox/FooterRow"]
 layout_mode = 2
