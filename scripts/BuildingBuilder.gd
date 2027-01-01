@@ -66,8 +66,8 @@ static func _mat(col: Color, rough: float = 0.72, metal: float = 0.0, emit: bool
 
 static func build(holder: Node3D, b: Dictionary, tile_size: float, is_night: bool, window_mats: Array) -> void:
 	var bid := str(b.get("id", "building"))
-	var gw := float(b.get("w", 1))
-	var gh := float(b.get("h", 1))
+	var gw := float(b.get("origW", b.get("w", 1)))
+	var gh := float(b.get("origH", b.get("h", 1)))
 	var upg := int(b.get("upgradeLevel", 1))
 	var zlv := int(b.get("zoneLevel", 1))
 	var height_z := float(b.get("heightZ", 16.0))

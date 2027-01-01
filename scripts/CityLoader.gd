@@ -66,7 +66,6 @@ const CATALOG: Array = [
 @onready var city_root: Node3D = $CityRoot
 @onready var hud_layer: CanvasLayer = $HUD
 @onready var file_dialog: FileDialog = $HUD/FileDialog
-
 @onready var update_overlay: ColorRect = $HUD/UpdateOverlay
 @onready var update_info_label: Label = $HUD/UpdateOverlay/Center/Panel/Margin/VBox/InfoLabel
 @onready var update_status_text: RichTextLabel = $HUD/UpdateOverlay/Center/Panel/Margin/VBox/StatusText
@@ -82,14 +81,27 @@ const CATALOG: Array = [
 var _camera_rig: CameraRig = null
 var _sun_light: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
-var _updater: GitHubUpdater = null
 var _active_train: TrainController = null
 var _traffic: CityTraffic = null
 var _auto_road: bool = true
 var _btn_mapsize: Button
 var _btn_autoroad: Button
-var _window_mats: Array = []
+var _updater: GitHubUpdater = null
 var _update_downloaded_this_session: bool = false
+var _btn_world: Button
+var _btn_update: Button
+var _btn_sfx: Button
+var _lbl_util: Label
+var _sfx: SfxPlayer = null
+var _tax_timer: float = 0.0
+var _ghost_node: Node3D = null
+var _ghost_gx: int = -1
+var _ghost_gy: int = -1
+var _ghost_valid: bool = false
+var _ghost_panel: PanelContainer
+var _lbl_ghost_info: Label
+var _btn_ghost_confirm: Button
+var _window_mats: Array = []
 
 var _city_data: Dictionary = {}
 var _grid_size: int = 18
@@ -100,6 +112,8 @@ var _road_brush: String = "road"
 var _active_category: String = "all"
 var _selected_catalog_idx: int = 0
 var _selected_building_idx: int = -1
+var _build_rotation_deg: int = 0
+var _btn_rot_bld: Button
 
 var _lbl_station: Label
 var _lbl_pop: Label
@@ -121,8 +135,6 @@ var _btn_insp_upgrade: Button
 var _btn_follow: Button
 var _btn_night: Button
 var _btn_freebuild: Button
-var _btn_world: Button
-var _btn_update: Button
 var _road_brush_buttons: Dictionary = {}
 
 var _cursor_mesh: MeshInstance3D = null
@@ -134,28 +146,43 @@ func _ready() -> void:
 		_sun_light = get_node(sun_light_path) as DirectionalLight3D
 	if not world_env_path.is_empty():
 		_world_env = get_node(world_env_path) as WorldEnvironment
-	if not updater_path.is_empty():
-		_updater = get_node(updater_path) as GitHubUpdater
 
 	if _camera_rig != null:
 		_camera_rig.map_tapped.connect(_on_map_tapped)
 	if file_dialog != null:
 		file_dialog.file_selected.connect(_on_json_file_selected)
 
+	if not updater_path.is_empty() and has_node(updater_path):
+		_updater = get_node(updater_path) as GitHubUpdater
+	_sfx = SfxPlayer.new()
+	add_child(_sfx)
 	_build_mobile_hud()
-	_create_cursor_mesh()
 	_wire_updater_ui()
+	_create_cursor_mesh()
 
 	if FileAccess.file_exists(LOCAL_SAVE_PATH):
 		load_city_from_file(LOCAL_SAVE_PATH)
 	else:
 		load_city_from_file(DEFAULT_BLUEPRINT_PATH)
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
+		if _active_tool == "build":
+			_cycle_build_rotation()
+
 func _process(delta: float) -> void:
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0 and _lbl_toast != null:
 			_lbl_toast.visible = false
+	if not bool(_city_data.get("freeBuild", true)):
+		_tax_timer += delta
+		if _tax_timer >= 8.0:
+			_tax_timer = 0.0
+			var stats: Dictionary = _city_data.get("stats", {})
+			var income := maxi(10, int(stats.get("population", 0)) / 8)
+			_city_data["cash"] = int(_city_data.get("cash", 0)) + income
+			_update_hud_stats()
 
 # ============================================================================
 # MODERN MOBILE-FIRST HUD (Full-Rect VBox agar Dock Bawah 100% selalu terlihat!)
@@ -193,7 +220,7 @@ func _style_button(btn: Button, active: bool = false, accent: Color = Color("#25
 
 func _build_mobile_hud() -> void:
 	for c in hud_layer.get_children():
-		if c != file_dialog:
+		if c != file_dialog and c != update_overlay:
 			c.queue_free()
 
 	var root := Control.new()
@@ -249,6 +276,12 @@ func _build_mobile_hud() -> void:
 	_lbl_cash.add_theme_color_override("font_color", Color("#86efac"))
 	info_hbox.add_child(_lbl_cash)
 
+	_lbl_util = Label.new()
+	_lbl_util.text = "⚡0 💧0"
+	_lbl_util.add_theme_font_size_override("font_size", 13)
+	_lbl_util.add_theme_color_override("font_color", Color("#93c5fd"))
+	info_hbox.add_child(_lbl_util)
+
 	var top_spacer := Control.new()
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -264,12 +297,12 @@ func _build_mobile_hud() -> void:
 	)
 	top_row.add_child(btn_rot)
 
-	var btn_world := Button.new()
-	btn_world.text = "Menu Dunia"
-	btn_world.custom_minimum_size = Vector2(108, 38)
-	_style_button(btn_world, false, Color("#0f766e"))
-	btn_world.pressed.connect(_toggle_world_menu)
-	top_row.add_child(btn_world)
+	_btn_world = Button.new()
+	_btn_world.text = "Menu Dunia"
+	_btn_world.custom_minimum_size = Vector2(114, 38)
+	_style_button(_btn_world, false, Color("#0f766e"))
+	_btn_world.pressed.connect(_toggle_world_menu)
+	top_row.add_child(_btn_world)
 
 	# --- 2. MIDDLE EXPANDING SPACER (Area sentuh bebas ke peta 3D) ---
 	var mid_spacer := Control.new()
@@ -301,6 +334,17 @@ func _build_mobile_hud() -> void:
 		cb.pressed.connect(func(): _set_category(cid))
 		cat_hbox.add_child(cb)
 		_cat_buttons[cid] = cb
+
+	var cat_spacer := Control.new()
+	cat_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cat_hbox.add_child(cat_spacer)
+
+	_btn_rot_bld = Button.new()
+	_btn_rot_bld.text = "Putar Gedung: 0°"
+	_btn_rot_bld.custom_minimum_size = Vector2(138, 30)
+	_style_button(_btn_rot_bld, true, Color("#d97706"), 13)
+	_btn_rot_bld.pressed.connect(_cycle_build_rotation)
+	cat_hbox.add_child(_btn_rot_bld)
 
 	# Baris Palet Bangunan dengan tombol geser cepat ◄ / ► + ScrollContainer
 	var pal_row := HBoxContainer.new()
@@ -398,6 +442,45 @@ func _build_mobile_hud() -> void:
 	_lbl_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_lbl_toast)
 
+	# --- GHOST PREVIEW CONFIRM BAR (Muncul saat tap 1 di mode Bangun) ---
+	_ghost_panel = PanelContainer.new()
+	_ghost_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_ghost_panel.offset_top = 64
+	_ghost_panel.offset_left = -225
+	_ghost_panel.offset_right = 225
+	_ghost_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.06, 0.10, 0.16, 0.94), 16, Color("#22c55e"), 2))
+	_ghost_panel.visible = false
+	root.add_child(_ghost_panel)
+
+	var gh_hbox := HBoxContainer.new()
+	gh_hbox.add_theme_constant_override("separation", 8)
+	_ghost_panel.add_child(gh_hbox)
+
+	_lbl_ghost_info = Label.new()
+	_lbl_ghost_info.text = "Pratinjau"
+	_lbl_ghost_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_ghost_info.add_theme_font_size_override("font_size", 14)
+	_lbl_ghost_info.add_theme_color_override("font_color", Color("#fef08a"))
+	gh_hbox.add_child(_lbl_ghost_info)
+
+	var btn_gh_rot := Button.new()
+	btn_gh_rot.text = "Putar 90°"
+	_style_button(btn_gh_rot, true, Color("#d97706"), 13)
+	btn_gh_rot.pressed.connect(_cycle_build_rotation)
+	gh_hbox.add_child(btn_gh_rot)
+
+	_btn_ghost_confirm = Button.new()
+	_btn_ghost_confirm.text = "Bangun"
+	_style_button(_btn_ghost_confirm, true, Color("#16a34a"), 13)
+	_btn_ghost_confirm.pressed.connect(_confirm_ghost_placement)
+	gh_hbox.add_child(_btn_ghost_confirm)
+
+	var btn_gh_cancel := Button.new()
+	btn_gh_cancel.text = "Batal"
+	_style_button(btn_gh_cancel, false, Color("#dc2626"), 13)
+	btn_gh_cancel.pressed.connect(_clear_ghost_preview)
+	gh_hbox.add_child(btn_gh_cancel)
+
 	_sub_world_panel = PanelContainer.new()
 	_sub_world_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_sub_world_panel.offset_top = 60
@@ -467,9 +550,19 @@ func _build_mobile_hud() -> void:
 	)
 	world_vbox.add_child(btn_reset)
 
+	_btn_sfx = Button.new()
+	_btn_sfx.text = "Suara: AKTIF"
+	_style_button(_btn_sfx)
+	_btn_sfx.pressed.connect(func():
+		if _sfx != null:
+			_sfx.enabled = not _sfx.enabled
+			_btn_sfx.text = "Suara: AKTIF" if _sfx.enabled else "Suara: MATI"
+	)
+	world_vbox.add_child(_btn_sfx)
+
 	_btn_update = Button.new()
 	_btn_update.text = "Cek Update"
-	_style_button(_btn_update, false, Color("#d97706"))
+	_style_button(_btn_update, true, Color("#d97706"))
 	_btn_update.pressed.connect(_on_update_button_pressed)
 	world_vbox.add_child(_btn_update)
 
@@ -509,6 +602,12 @@ func _build_mobile_hud() -> void:
 	_btn_insp_upgrade.pressed.connect(_upgrade_selected_building)
 	insp_btns.add_child(_btn_insp_upgrade)
 
+		var btn_insp_rot := Button.new()
+	btn_insp_rot.text = "Putar 90°"
+	_style_button(btn_insp_rot, true, Color("#d97706"), 13)
+	btn_insp_rot.pressed.connect(_rotate_selected_building)
+	insp_btns.add_child(btn_insp_rot)
+
 	var btn_insp_del := Button.new()
 	btn_insp_del.text = "Hapus"
 	_style_button(btn_insp_del, true, Color("#dc2626"))
@@ -524,6 +623,8 @@ func _build_mobile_hud() -> void:
 	_set_category("all")
 	_set_active_tool("build")
 	_select_road_brush("road")
+	if update_overlay != null:
+		hud_layer.move_child(update_overlay, hud_layer.get_child_count() - 1)
 
 func _set_category(cat_id: String) -> void:
 	_active_category = cat_id
@@ -560,6 +661,7 @@ $%d" % [item["name"], item["w"], item["h"], item["cost"]]
 
 func _set_active_tool(tool_id: String) -> void:
 	_active_tool = tool_id
+	_clear_ghost_preview()
 	_inspector_panel.visible = false
 	_sub_world_panel.visible = false
 	_sub_build_panel.visible = (tool_id == "build")
@@ -571,6 +673,8 @@ func _set_active_tool(tool_id: String) -> void:
 func _select_catalog_item(idx: int) -> void:
 	_selected_catalog_idx = idx
 	_rebuild_palette_buttons()
+	if _ghost_gx >= 0:
+		_show_ghost_preview(_ghost_gx, _ghost_gy)
 
 func _select_road_brush(brush_id: String) -> void:
 	_road_brush = brush_id
@@ -633,7 +737,10 @@ func _on_map_tapped(screen_pos: Vector2) -> void:
 
 	match _active_tool:
 		"build":
-			_try_place_building(gx, gy)
+			if _ghost_gx == gx and _ghost_gy == gy and _ghost_valid:
+				_confirm_ghost_placement()
+			else:
+				_show_ghost_preview(gx, gy)
 		"road":
 			_try_paint_tile(gx, gy)
 		"erase":
@@ -690,8 +797,11 @@ func _remove_tile_from_list(key: String, gx: int, gy: int) -> bool:
 
 func _try_place_building(gx: int, gy: int) -> void:
 	var item: Dictionary = CATALOG[_selected_catalog_idx]
-	var bw := int(item["w"])
-	var bh := int(item["h"])
+	var orig_w := int(item["w"])
+	var orig_h := int(item["h"])
+	var rotated_90 := (_build_rotation_deg == 90 or _build_rotation_deg == 270)
+	var bw := orig_h if rotated_90 else orig_w
+	var bh := orig_w if rotated_90 else orig_h
 	var cost := int(item["cost"])
 	var free_build := bool(_city_data.get("freeBuild", true))
 	var cash := int(_city_data.get("cash", 0))
@@ -732,6 +842,9 @@ func _try_place_building(gx: int, gy: int) -> void:
 		"y": gy,
 		"w": bw,
 		"h": bh,
+		"origW": orig_w,
+		"origH": orig_h,
+		"rotY": _build_rotation_deg,
 		"floor": 1,
 		"upgradeLevel": 1,
 		"zoneLevel": 1,
@@ -747,6 +860,8 @@ func _try_place_building(gx: int, gy: int) -> void:
 		_auto_connect_building_road(gx, gy, bw, bh)
 	_recalc_stats()
 	_rebuild_world_meshes(false)
+	if _sfx != null:
+		_sfx.play_sfx("build")
 	_show_toast("%s dibangun + jalan otomatis!" % item["name"] if _auto_road else "%s dibangun!" % item["name"])
 
 func _try_paint_tile(gx: int, gy: int) -> void:
@@ -794,6 +909,8 @@ func _try_erase_at(gx: int, gy: int) -> void:
 		blds.remove_at(b_idx)
 		_recalc_stats()
 		_rebuild_world_meshes(false)
+		if _sfx != null:
+			_sfx.play_sfx("erase")
 		_show_toast("%s dihapus" % bname)
 		return
 
@@ -831,6 +948,8 @@ func _upgrade_selected_building() -> void:
 	_recalc_stats()
 	_rebuild_world_meshes(false)
 	_try_inspect_at(int(b["x"]), int(b["y"]))
+	if _sfx != null:
+		_sfx.play_sfx("upgrade")
 	_show_toast("%s naik ke Lv.%d!" % [str(b.get("name", "Bangunan")), lv + 1])
 
 func _delete_selected_building() -> void:
@@ -843,6 +962,8 @@ func _delete_selected_building() -> void:
 	_inspector_panel.visible = false
 	_recalc_stats()
 	_rebuild_world_meshes(false)
+	if _sfx != null:
+		_sfx.play_sfx("erase")
 	_show_toast("%s dihapus" % bname)
 
 # ============================================================================
@@ -876,18 +997,30 @@ func load_city_from_file(path: String) -> void:
 
 func _recalc_stats() -> void:
 	var total_pop := 40
+	var power_net := 15
+	var water_net := 15
 	for b in _city_data.get("buildings", []):
 		if b is Dictionary:
+			var bid := str(b.get("id", ""))
 			var lv := int(b.get("upgradeLevel", 1))
 			var area := int(b.get("w", 1)) * int(b.get("h", 1))
 			total_pop += area * 18 * lv
+			if bid == "powerplant":
+				power_net += 24 * lv
+			elif bid == "watertower":
+				water_net += 24 * lv
+			else:
+				power_net -= area * 2
+				water_net -= area * 2
 	var stats: Dictionary = _city_data.get("stats", {})
 	stats["population"] = total_pop
+	stats["powerNet"] = power_net
+	stats["waterNet"] = water_net
 	_city_data["stats"] = stats
 	_update_hud_stats()
 
 func _update_hud_stats() -> void:
-	var station_name := str(_city_data.get("stationName", "Zayn Town"))
+	var station_name := str(_city_data.get("stationName", "Stasiun Moyori"))
 	var stats: Dictionary = _city_data.get("stats", {})
 	var pop := int(stats.get("population", 0))
 	var free_build := bool(_city_data.get("freeBuild", true))
@@ -895,7 +1028,12 @@ func _update_hud_stats() -> void:
 	_lbl_station.text = station_name
 	_lbl_pop.text = "Warga: %d" % pop
 	_lbl_cash.text = "Gratis" if free_build else "$%d" % cash
-	if _btn_freebuild != null:
+	if _lbl_util != null:
+		var pw := int(stats.get("powerNet", 0))
+		var wt := int(stats.get("waterNet", 0))
+		_lbl_util.text = "⚡%s%d  💧%s%d" % ["+" if pw >= 0 else "", pw, "+" if wt >= 0 else "", wt]
+		_lbl_util.add_theme_color_override("font_color", Color("#f87171") if (pw < 0 or wt < 0) else Color("#93c5fd"))
+		if _btn_freebuild != null:
 		_btn_freebuild.text = "Mode: Gratis" if free_build else "Mode: Ekonomi"
 	if _btn_mapsize != null:
 		_btn_mapsize.text = "Peta: %dx%d (+Perbesar)" % [_grid_size, _grid_size]
@@ -1336,11 +1474,135 @@ func _build_building(b: Dictionary) -> void:
 
 	var holder := Node3D.new()
 	holder.position = pos
+	holder.rotation_degrees.y = float(b.get("rotY", 0))
 	city_root.add_child(holder)
 	BuildingBuilder.build(holder, b, TILE_SIZE, _is_night, _window_mats)
 
-# --- In-App Update (GitHub Releases APK) ---
+func _cycle_build_rotation() -> void:
+	_build_rotation_deg = (_build_rotation_deg + 90) % 360
+	if _sfx != null:
+		_sfx.play_sfx("rotate")
+	if _btn_rot_bld != null:
+		_btn_rot_bld.text = "Putar Gedung: %d°" % _build_rotation_deg
+	if _ghost_gx >= 0:
+		_show_ghost_preview(_ghost_gx, _ghost_gy)
+	else:
+		var item: Dictionary = CATALOG[_selected_catalog_idx]
+		var r90 := (_build_rotation_deg == 90 or _build_rotation_deg == 270)
+		var ew := int(item["h"]) if r90 else int(item["w"])
+		var eh := int(item["w"]) if r90 else int(item["h"])
+		_show_toast("Arah %s: %d° (%dx%d)" % [item["name"], _build_rotation_deg, ew, eh])
 
+func _rotate_selected_building() -> void:
+	if _selected_building_idx < 0 or _selected_building_idx >= (_city_data.get("buildings", []) as Array).size():
+		return
+	var b: Dictionary = _city_data["buildings"][_selected_building_idx]
+	var orig_w := int(b.get("origW", b.get("w", 1)))
+	var orig_h := int(b.get("origH", b.get("h", 1)))
+	var step := 90 if orig_w == orig_h else 180
+	var new_rot := (int(b.get("rotY", 0)) + step) % 360
+	b["rotY"] = new_rot
+	_rebuild_world_meshes(false)
+	_show_toast("%s diputar ke %d°" % [str(b.get("name", "Bangunan")), new_rot])
+
+
+# ============================================================================
+# 3D GHOST PREVIEW (PRATINJAU TRANSPARAN SEBELUM MEMBANGUN)
+# ============================================================================
+func _can_place_building_at(gx: int, gy: int) -> Dictionary:
+	var item: Dictionary = CATALOG[_selected_catalog_idx]
+	var orig_w := int(item["w"])
+	var orig_h := int(item["h"])
+	var r90 := (_build_rotation_deg == 90 or _build_rotation_deg == 270)
+	var bw := orig_h if r90 else orig_w
+	var bh := orig_w if r90 else orig_h
+	if gx + bw > _grid_size or gy + bh > _grid_size:
+		return {"ok": false, "reason": "Melewati batas peta"}
+	for dx in range(bw):
+		for dy in range(bh):
+			var tx := gx + dx
+			var ty := gy + dy
+			if _is_station_or_main_rail(tx, ty):
+				return {"ok": false, "reason": "Terhalang rel/stasiun"}
+			if _find_building_at(tx, ty) != -1:
+				return {"ok": false, "reason": "Lahan sudah terisi"}
+			if _has_tile_in_list("riverTiles", tx, ty) or _has_tile_in_list("customRiverTiles", tx, ty):
+				return {"ok": false, "reason": "Di atas sungai"}
+	return {"ok": true, "reason": "", "bw": bw, "bh": bh, "origW": orig_w, "origH": orig_h}
+
+func _clear_ghost_preview() -> void:
+	if _ghost_node != null and is_instance_valid(_ghost_node):
+		_ghost_node.queue_free()
+	_ghost_node = null
+	_ghost_gx = -1
+	_ghost_gy = -1
+	_ghost_valid = false
+	if _ghost_panel != null:
+		_ghost_panel.visible = false
+
+func _apply_ghost_tint(node: Node, tint: Color) -> void:
+	if node is MeshInstance3D:
+		var gmat := StandardMaterial3D.new()
+		gmat.albedo_color = tint
+		gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gmat.emission_enabled = true
+		gmat.emission = Color(tint.r, tint.g, tint.b)
+		gmat.emission_energy_multiplier = 0.55
+		(node as MeshInstance3D).material_override = gmat
+	for c in node.get_children():
+		_apply_ghost_tint(c, tint)
+
+func _show_ghost_preview(gx: int, gy: int) -> void:
+	_clear_ghost_preview()
+	var item: Dictionary = CATALOG[_selected_catalog_idx]
+	var check := _can_place_building_at(gx, gy)
+	_ghost_gx = gx
+	_ghost_gy = gy
+	_ghost_valid = bool(check["ok"])
+
+	var orig_w := int(item["w"])
+	var orig_h := int(item["h"])
+	var r90 := (_build_rotation_deg == 90 or _build_rotation_deg == 270)
+	var bw := orig_h if r90 else orig_w
+	var bh := orig_w if r90 else orig_h
+
+	_ghost_node = Node3D.new()
+	_ghost_node.position = Vector3((gx + bw * 0.5) * TILE_SIZE, 0.08, (gy + bh * 0.5) * TILE_SIZE)
+	_ghost_node.rotation_degrees.y = float(_build_rotation_deg)
+	add_child(_ghost_node)
+
+	var dummy_mats: Array = []
+	var ghost_dict := {
+		"id": item["id"], "origW": orig_w, "origH": orig_h, "w": bw, "h": bh,
+		"upgradeLevel": 1, "zoneLevel": 1, "heightZ": item["heightZ"],
+		"colorRoof": item["colorRoof"], "colorWall": item["colorWall"]
+	}
+	BuildingBuilder.build(_ghost_node, ghost_dict, TILE_SIZE, false, dummy_mats)
+	var tint := Color(0.18, 0.88, 0.44, 0.62) if _ghost_valid else Color(0.95, 0.25, 0.25, 0.65)
+	_apply_ghost_tint(_ghost_node, tint)
+
+	if _ghost_panel != null:
+		_ghost_panel.visible = true
+		if _ghost_valid:
+			_lbl_ghost_info.text = "%s (%dx%d · %d°)" % [item["name"], bw, bh, _build_rotation_deg]
+			_btn_ghost_confirm.disabled = false
+		else:
+			_lbl_ghost_info.text = "%s — %s" % [item["name"], str(check["reason"])]
+			_btn_ghost_confirm.disabled = true
+			if _sfx != null:
+				_sfx.play_sfx("error")
+
+func _confirm_ghost_placement() -> void:
+	if _ghost_gx < 0 or not _ghost_valid:
+		return
+	var gx := _ghost_gx
+	var gy := _ghost_gy
+	_clear_ghost_preview()
+	_try_place_building(gx, gy)
+
+# ============================================================================
+# IN-APP UPDATE (GITHUB RELEASES APK — PRESERVED FROM ZAYN-TOWN)
+# ============================================================================
 func _wire_updater_ui() -> void:
 	if btn_download_update != null:
 		btn_download_update.pressed.connect(_on_download_update_pressed)
@@ -1409,9 +1671,8 @@ func _on_download_update_pressed() -> void:
 	_updater.download_latest_commit()
 
 func _on_apply_update_pressed() -> void:
-	if _updater == null:
-		return
-	_updater.open_downloaded_file()
+	if _updater != null:
+		_updater.open_downloaded_file()
 
 func _on_open_folder_pressed() -> void:
 	if _updater != null:
@@ -1463,11 +1724,7 @@ func _on_updater_download_progress(downloaded_bytes: int, total_bytes: int) -> v
 	if total_bytes > 0:
 		var pct: float = clampf((float(downloaded_bytes) / float(total_bytes)) * 100.0, 0.0, 100.0)
 		update_progress_bar.value = pct
-		update_progress_label.text = "Mengunduh: %s / %s (%.0f%%)" % [
-			_format_bytes(downloaded_bytes),
-			_format_bytes(total_bytes),
-			pct
-		]
+		update_progress_label.text = "Mengunduh: %s / %s (%.0f%%)" % [_format_bytes(downloaded_bytes), _format_bytes(total_bytes), pct]
 	else:
 		update_progress_bar.value = 50.0
 		update_progress_label.text = "Mengunduh: %s..." % _format_bytes(downloaded_bytes)
@@ -1497,7 +1754,6 @@ func _on_updater_download_completed(file_path: String, _extract_dir: String, inf
 		msg += "\n[color=#93c5fd]Klik [b]Install APK[/b] untuk membuka installer, atau klik [b]Unduh di Browser[/b] jika Android memblokir pembukaan file langsung.[/color]"
 	else:
 		msg += "\n[color=#93c5fd]Klik [b]Buka File[/b] atau [b]Buka Folder[/b] untuk melihat file update terbaru.[/color]"
-
 	update_status_text.text = msg
 
 func _on_updater_download_failed(error_message: String) -> void:
@@ -1513,23 +1769,16 @@ func _render_commit_info(has_update: bool, info: Dictionary) -> void:
 	var asset_size: int = int(info.get("asset_size", 0))
 	var updated_date: String = str(info.get("asset_updated", "-"))
 
-	var header: String = ""
-	if has_update:
-		header = "[color=#facc15][b]Rilis baru tersedia di GitHub![/b][/color]\n"
-	else:
-		header = "[color=#4ade80][b]Sudah menggunakan rilis terbaru.[/b][/color]\n"
-
+	var header: String = "[color=#facc15][b]Rilis baru tersedia di GitHub![/b][/color]\n" if has_update else "[color=#4ade80][b]Sudah menggunakan rilis terbaru.[/b][/color]\n"
 	var local_line: String = local_name if not local_name.is_empty() else "(belum tercatat)"
 	var text: String = header
 	text += "\nTerpasang/tercatat: %s" % local_line
 	text += "\nRilis terbaru: [b]%s[/b]" % release_name
 	text += "\nFile: [code]%s[/code] (%s)" % [asset_name, _format_bytes(asset_size)]
 	text += "\nDiperbarui: %s" % updated_date
-
 	if _update_downloaded_this_session:
 		btn_apply_update.visible = true
 		text += "\n\n[color=#93c5fd]File sudah diunduh. Klik tombol Install APK / Buka File di bawah.[/color]"
-
 	update_status_text.text = text
 
 func _format_bytes(bytes: int) -> String:
@@ -1539,4 +1788,3 @@ func _format_bytes(bytes: int) -> String:
 	if kb < 1024.0:
 		return "%.1f KB" % kb
 	return "%.2f MB" % (kb / 1024.0)
-
