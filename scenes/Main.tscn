@@ -6,10 +6,10 @@
 
 [sub_resource type="Environment" id="Environment_day"]
 background_mode = 1
-background_color = Color(0.654902, 0.827451, 0.960784, 1)
+background_color = Color(0.54, 0.82, 0.98, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.95, 0.97, 1, 1)
-ambient_light_energy = 0.42
+ambient_light_color = Color(1, 0.96, 0.88, 1)
+ambient_light_energy = 0.54
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_city")
@@ -24,7 +24,7 @@ environment = SubResource("Environment_day")
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.766044, -0.492404, 0.413176, 0, 0.642788, 0.766044, -0.642788, -0.586824, 0.492404, 0, 24, 0)
 light_color = Color(1, 0.956863, 0.878431, 1)
-light_energy = 0.92
+light_energy = 1.08
 shadow_enabled = true
 
 [node name="CityRoot" type="Node3D" parent="."]

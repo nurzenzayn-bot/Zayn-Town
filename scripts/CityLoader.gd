@@ -166,6 +166,57 @@ var _btn_freebuild: Button
 var _road_brush_buttons: Dictionary = {}
 
 var _cursor_mesh: MeshInstance3D = null
+var _tex_cache: Dictionary = {}
+var _water_mat_ref: StandardMaterial3D = null
+
+const DOCK_COLORS := {
+	"build": Color("#22c55e"),
+	"road": Color("#38bdf8"),
+	"pan": Color("#fb923c"),
+	"info": Color("#eab308"),
+	"erase": Color("#ef4444"),
+}
+const DOCK_ICONS := {
+	"build": "res://ui/icons/icon_build.png",
+	"road": "res://ui/icons/icon_road.png",
+	"pan": "res://ui/icons/icon_pan.png",
+	"info": "res://ui/icons/icon_info.png",
+	"erase": "res://ui/icons/icon_erase.png",
+}
+
+func _load_tex(res_path: String) -> Texture2D:
+	if _tex_cache.has(res_path):
+		return _tex_cache[res_path]
+	if ResourceLoader.exists(res_path):
+		var t := load(res_path) as Texture2D
+		if t != null:
+			_tex_cache[res_path] = t
+			return t
+	return null
+
+func _enhance_glb_materials(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var wall_tex := _load_tex("res://textures/wall_plaster.png")
+			var roof_tex := _load_tex("res://textures/roof_terracotta.png")
+			for s in range(mi.mesh.get_surface_count()):
+				var orig := mi.get_active_material(s)
+				if orig is StandardMaterial3D:
+					var sm := orig.duplicate() as StandardMaterial3D
+					if sm.albedo_texture == null:
+						var c := sm.albedo_color
+						var is_roof := (c.r > 0.42 and c.r > c.g * 1.25 and c.b < 0.45)
+						var tex := roof_tex if is_roof else wall_tex
+						if tex != null and sm.metallic < 0.35 and sm.emission_energy_multiplier <= 0.05:
+							sm.albedo_texture = tex
+							sm.uv1_triplanar = true
+							sm.uv1_scale = Vector3(1.15, 1.15, 1.15) if is_roof else Vector3(0.75, 0.75, 0.75)
+							sm.albedo_color = c.lightened(0.14)
+							sm.roughness = clampf(sm.roughness, 0.58, 0.92)
+					mi.set_surface_override_material(s, sm)
+	for ch in node.get_children():
+		_enhance_glb_materials(ch)
 
 func _ready() -> void:
 	if not camera_rig_path.is_empty():
@@ -211,11 +262,14 @@ func _process(delta: float) -> void:
 			var income := maxi(10, int(stats.get("population", 0)) / 8)
 			_city_data["cash"] = int(_city_data.get("cash", 0)) + income
 			_update_hud_stats()
+	if _water_mat_ref != null:
+		_water_mat_ref.uv1_offset.y = fmod(_water_mat_ref.uv1_offset.y + delta * 0.16, 1.0)
+		_water_mat_ref.uv1_offset.x = fmod(_water_mat_ref.uv1_offset.x + delta * 0.04, 1.0)
 
 # ============================================================================
-# MODERN MOBILE-FIRST HUD (Full-Rect VBox agar Dock Bawah 100% selalu terlihat!)
+# TEMA 1: KARTUN NUSANTARA HUD (Ceria, Krim Hangat, Outline Cokelat & Ikon PNG)
 # ============================================================================
-func _make_pill_style(bg: Color, radius: int = 16, border_col: Color = Color(1, 1, 1, 0.14), border_w: int = 1) -> StyleBoxFlat:
+func _make_pill_style(bg: Color, radius: int = 18, border_col: Color = Color("#5a3b24"), border_w: int = 3) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.corner_radius_top_left = radius
@@ -225,26 +279,46 @@ func _make_pill_style(bg: Color, radius: int = 16, border_col: Color = Color(1, 
 	sb.border_width_left = border_w
 	sb.border_width_top = border_w
 	sb.border_width_right = border_w
-	sb.border_width_bottom = border_w
+	sb.border_width_bottom = border_w + 3
 	sb.border_color = border_col
-	sb.content_margin_left = 10
-	sb.content_margin_right = 10
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 6
-	sb.shadow_color = Color(0, 0, 0, 0.25)
-	sb.shadow_size = 5
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 7
+	sb.content_margin_bottom = 7
+	sb.shadow_color = Color(0.22, 0.12, 0.05, 0.30)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 3)
 	return sb
 
-func _style_button(btn: Button, active: bool = false, accent: Color = Color("#2563eb"), font_sz: int = 14) -> void:
-	var normal_bg := accent if active else Color(0.14, 0.18, 0.25, 0.92)
-	var hover_bg := accent.lightened(0.12) if active else Color(0.20, 0.25, 0.34, 0.96)
-	var pressed_bg := accent.darkened(0.12) if active else Color(0.10, 0.14, 0.20, 0.98)
-	btn.add_theme_stylebox_override("normal", _make_pill_style(normal_bg, 12, Color(1, 1, 1, 0.35 if active else 0.10), 2 if active else 1))
-	btn.add_theme_stylebox_override("hover", _make_pill_style(hover_bg, 12, Color(1, 1, 1, 0.3)))
-	btn.add_theme_stylebox_override("pressed", _make_pill_style(pressed_bg, 12, Color(1, 1, 1, 0.3)))
+func _style_button(btn: Button, active: bool = false, accent: Color = Color("#22c55e"), font_sz: int = 14) -> void:
+	var normal_bg := accent if active else Color("#fff4de")
+	var hover_bg := accent.lightened(0.12) if active else Color("#fffae8")
+	var pressed_bg := accent.darkened(0.12) if active else Color("#f3dfb9")
+	var border_c := Color("#4a2e19") if active else Color("#6b4423")
+	btn.add_theme_stylebox_override("normal", _make_pill_style(normal_bg, 14, border_c, 3 if active else 2))
+	btn.add_theme_stylebox_override("hover", _make_pill_style(hover_bg, 14, border_c, 3 if active else 2))
+	btn.add_theme_stylebox_override("pressed", _make_pill_style(pressed_bg, 14, border_c, 2))
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	btn.add_theme_color_override("font_color", Color.WHITE)
+	if active:
+		btn.add_theme_color_override("font_color", Color.WHITE)
+		btn.add_theme_color_override("font_hover_color", Color.WHITE)
+		btn.add_theme_color_override("font_pressed_color", Color("#fef9c3"))
+		btn.add_theme_color_override("font_outline_color", Color("#3b210e"))
+		btn.add_theme_constant_override("outline_size", 3)
+	else:
+		btn.add_theme_color_override("font_color", Color("#4a2e19"))
+		btn.add_theme_color_override("font_hover_color", Color("#2d190b"))
+		btn.add_theme_color_override("font_pressed_color", Color("#2d190b"))
+		btn.add_theme_constant_override("outline_size", 0)
 	btn.add_theme_font_size_override("font_size", font_sz)
+
+func _make_icon_rect(res_path: String, sz: int = 24) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = _load_tex(res_path)
+	tr.custom_minimum_size = Vector2(sz, sz)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	return tr
 
 func _build_mobile_hud() -> void:
 	for c in hud_layer.get_children():
@@ -272,42 +346,45 @@ func _build_mobile_hud() -> void:
 	main_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen_margin.add_child(main_vbox)
 
-	# --- 1. TOP BAR ---
+	# --- 1. TOP BAR (Tema 1: Kartun Nusantara) ---
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 10)
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(top_row)
 
 	var info_pill := PanelContainer.new()
-	info_pill.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.88), 16))
+	info_pill.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 20, Color("#5a3b24"), 3))
 	top_row.add_child(info_pill)
 
 	var info_hbox := HBoxContainer.new()
-	info_hbox.add_theme_constant_override("separation", 12)
+	info_hbox.add_theme_constant_override("separation", 10)
 	info_pill.add_child(info_hbox)
 
+	info_hbox.add_child(_make_icon_rect("res://ui/icons/icon_train.png", 26))
 	_lbl_station = Label.new()
 	_lbl_station.text = "Stasiun Moyori"
 	_lbl_station.add_theme_font_size_override("font_size", 15)
-	_lbl_station.add_theme_color_override("font_color", Color("#fef08a"))
+	_lbl_station.add_theme_color_override("font_color", Color("#9a3412"))
 	info_hbox.add_child(_lbl_station)
 
+	info_hbox.add_child(_make_icon_rect("res://ui/icons/icon_people.png", 22))
 	_lbl_pop = Label.new()
 	_lbl_pop.text = "Warga: 0"
 	_lbl_pop.add_theme_font_size_override("font_size", 14)
-	_lbl_pop.add_theme_color_override("font_color", Color("#e2e8f0"))
+	_lbl_pop.add_theme_color_override("font_color", Color("#4a2e19"))
 	info_hbox.add_child(_lbl_pop)
 
+	info_hbox.add_child(_make_icon_rect("res://ui/icons/icon_coin.png", 22))
 	_lbl_cash = Label.new()
 	_lbl_cash.text = "Gratis"
 	_lbl_cash.add_theme_font_size_override("font_size", 14)
-	_lbl_cash.add_theme_color_override("font_color", Color("#86efac"))
+	_lbl_cash.add_theme_color_override("font_color", Color("#15803d"))
 	info_hbox.add_child(_lbl_cash)
 
 	_lbl_util = Label.new()
 	_lbl_util.text = "⚡0 💧0"
 	_lbl_util.add_theme_font_size_override("font_size", 13)
-	_lbl_util.add_theme_color_override("font_color", Color("#93c5fd"))
+	_lbl_util.add_theme_color_override("font_color", Color("#0369a1"))
 	info_hbox.add_child(_lbl_util)
 
 	var top_spacer := Control.new()
@@ -317,8 +394,10 @@ func _build_mobile_hud() -> void:
 
 	var btn_rot := Button.new()
 	btn_rot.text = "Putar 45°"
-	btn_rot.custom_minimum_size = Vector2(88, 38)
-	_style_button(btn_rot, false)
+	btn_rot.icon = _load_tex("res://ui/icons/icon_rotate.png")
+	btn_rot.expand_icon = true
+	btn_rot.custom_minimum_size = Vector2(118, 42)
+	_style_button(btn_rot, true, Color("#f59e0b"), 14)
 	btn_rot.pressed.connect(func():
 		if _camera_rig != null:
 			_camera_rig.rotate_step(45.0)
@@ -327,8 +406,10 @@ func _build_mobile_hud() -> void:
 
 	_btn_world = Button.new()
 	_btn_world.text = "Menu Dunia"
-	_btn_world.custom_minimum_size = Vector2(114, 38)
-	_style_button(_btn_world, false, Color("#0f766e"))
+	_btn_world.icon = _load_tex("res://ui/icons/icon_world.png")
+	_btn_world.expand_icon = true
+	_btn_world.custom_minimum_size = Vector2(138, 42)
+	_style_button(_btn_world, true, Color("#22c55e"), 14)
 	_btn_world.pressed.connect(_toggle_world_menu)
 	top_row.add_child(_btn_world)
 
@@ -338,10 +419,9 @@ func _build_mobile_hud() -> void:
 	mid_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(mid_spacer)
 
-	# --- 3. BOTTOM CONTEXTUAL DRAWERS + 1-LINE DOCK (Selalu di dalam layar!) ---
-	# Sub-drawer Bangun (Tab Kategori + Palet 27 Bangunan)
+	# --- 3. BOTTOM CONTEXTUAL DRAWERS + 1-LINE DOCK ---
 	_sub_build_panel = PanelContainer.new()
-	_sub_build_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.90), 16))
+	_sub_build_panel.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 20, Color("#5a3b24"), 3))
 	main_vbox.add_child(_sub_build_panel)
 
 	var build_vbox := VBoxContainer.new()
@@ -357,7 +437,7 @@ func _build_mobile_hud() -> void:
 	for cat_def in CATEGORIES:
 		var cb := Button.new()
 		cb.text = cat_def["label"]
-		cb.custom_minimum_size = Vector2(76, 30)
+		cb.custom_minimum_size = Vector2(78, 32)
 		var cid: String = cat_def["id"]
 		cb.pressed.connect(func(): _set_category(cid))
 		cat_hbox.add_child(cb)
@@ -369,45 +449,45 @@ func _build_mobile_hud() -> void:
 
 	_btn_rot_bld = Button.new()
 	_btn_rot_bld.text = "Putar Gedung: 0°"
-	_btn_rot_bld.custom_minimum_size = Vector2(138, 30)
-	_style_button(_btn_rot_bld, true, Color("#d97706"), 13)
+	_btn_rot_bld.custom_minimum_size = Vector2(146, 32)
+	_style_button(_btn_rot_bld, true, Color("#f59e0b"), 13)
 	_btn_rot_bld.pressed.connect(_cycle_build_rotation)
 	cat_hbox.add_child(_btn_rot_bld)
 
-	# Baris Palet Bangunan dengan tombol geser cepat ◄ / ► + ScrollContainer
+	# Baris Palet Bangunan dengan thumbnail 3D mini + tombol geser cepat ◄ / ►
 	var pal_row := HBoxContainer.new()
 	pal_row.add_theme_constant_override("separation", 6)
 	build_vbox.add_child(pal_row)
 
 	var btn_left := Button.new()
 	btn_left.text = "◀"
-	btn_left.custom_minimum_size = Vector2(36, 48)
-	_style_button(btn_left, false, Color("#334155"), 14)
-	btn_left.pressed.connect(func(): _pal_scroll.scroll_horizontal = maxi(0, _pal_scroll.scroll_horizontal - 260))
+	btn_left.custom_minimum_size = Vector2(38, 62)
+	_style_button(btn_left, true, Color("#f59e0b"), 16)
+	btn_left.pressed.connect(func(): _pal_scroll.scroll_horizontal = maxi(0, _pal_scroll.scroll_horizontal - 280))
 	pal_row.add_child(btn_left)
 
 	_pal_scroll = ScrollContainer.new()
 	_pal_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pal_scroll.custom_minimum_size = Vector2(0, 52)
+	_pal_scroll.custom_minimum_size = Vector2(0, 66)
 	_pal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_pal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	pal_row.add_child(_pal_scroll)
 
 	_pal_hbox = HBoxContainer.new()
-	_pal_hbox.add_theme_constant_override("separation", 6)
+	_pal_hbox.add_theme_constant_override("separation", 8)
 	_pal_scroll.add_child(_pal_hbox)
 
 	var btn_right := Button.new()
 	btn_right.text = "▶"
-	btn_right.custom_minimum_size = Vector2(36, 48)
-	_style_button(btn_right, false, Color("#334155"), 14)
-	btn_right.pressed.connect(func(): _pal_scroll.scroll_horizontal += 260)
+	btn_right.custom_minimum_size = Vector2(38, 62)
+	_style_button(btn_right, true, Color("#f59e0b"), 16)
+	btn_right.pressed.connect(func(): _pal_scroll.scroll_horizontal += 280)
 	pal_row.add_child(btn_right)
 
 	# Sub-drawer Jalan & Alam
 	_sub_road_panel = PanelContainer.new()
 	_sub_road_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_sub_road_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.92), 16))
+	_sub_road_panel.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 18, Color("#5a3b24"), 3))
 	_sub_road_panel.visible = false
 	main_vbox.add_child(_sub_road_panel)
 
@@ -424,16 +504,16 @@ func _build_mobile_hud() -> void:
 	]:
 		var rb := Button.new()
 		rb.text = brush_def["label"]
-		rb.custom_minimum_size = Vector2(104, 40)
+		rb.custom_minimum_size = Vector2(110, 42)
 		var bid: String = brush_def["id"]
 		rb.pressed.connect(func(): _select_road_brush(bid))
 		road_hbox.add_child(rb)
 		_road_brush_buttons[bid] = rb
 
-	# Main 1-Line Bottom Dock
+	# Main 1-Line Bottom Dock (Kartun Nusantara Ceria)
 	var dock_panel := PanelContainer.new()
 	dock_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	dock_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.06, 0.09, 0.14, 0.94), 18))
+	dock_panel.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 22, Color("#5a3b24"), 3))
 	main_vbox.add_child(dock_panel)
 
 	var dock_hbox := HBoxContainer.new()
@@ -443,15 +523,18 @@ func _build_mobile_hud() -> void:
 	_dock_buttons.clear()
 	for tool_def in [
 		{"id": "build", "label": "Bangun"},
-		{"id": "road", "label": "Jalan & Alam"},
+		{"id": "road", "label": "Jalan"},
 		{"id": "pan", "label": "Geser"},
 		{"id": "info", "label": "Info"},
 		{"id": "erase", "label": "Hapus"},
 	]:
 		var tb := Button.new()
-		tb.text = tool_def["label"]
-		tb.custom_minimum_size = Vector2(102, 40)
 		var tid: String = tool_def["id"]
+		tb.text = tool_def["label"]
+		if DOCK_ICONS.has(tid):
+			tb.icon = _load_tex(str(DOCK_ICONS[tid]))
+			tb.expand_icon = true
+		tb.custom_minimum_size = Vector2(110, 44)
 		tb.pressed.connect(func(): _set_active_tool(tid))
 		dock_hbox.add_child(tb)
 		_dock_buttons[tid] = tb
@@ -459,24 +542,24 @@ func _build_mobile_hud() -> void:
 	# --- FLOATING OVERLAYS (Toast, Menu Dunia, Inspector) ---
 	_lbl_toast = Label.new()
 	_lbl_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_lbl_toast.offset_top = 64
-	_lbl_toast.offset_left = -200
-	_lbl_toast.offset_right = 200
+	_lbl_toast.offset_top = 68
+	_lbl_toast.offset_left = -210
+	_lbl_toast.offset_right = 210
 	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lbl_toast.add_theme_font_size_override("font_size", 14)
-	_lbl_toast.add_theme_color_override("font_color", Color.WHITE)
-	_lbl_toast.add_theme_stylebox_override("normal", _make_pill_style(Color(0.08, 0.12, 0.18, 0.92), 14))
+	_lbl_toast.add_theme_color_override("font_color", Color("#4a2e19"))
+	_lbl_toast.add_theme_stylebox_override("normal", _make_pill_style(Color("#fef08a"), 16, Color("#5a3b24"), 3))
 	_lbl_toast.visible = false
 	_lbl_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_lbl_toast)
 
-	# --- GHOST PREVIEW CONFIRM BAR (Muncul saat tap 1 di mode Bangun) ---
+	# --- GHOST PREVIEW CONFIRM BAR ---
 	_ghost_panel = PanelContainer.new()
 	_ghost_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_ghost_panel.offset_top = 64
-	_ghost_panel.offset_left = -225
-	_ghost_panel.offset_right = 225
-	_ghost_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.06, 0.10, 0.16, 0.94), 16, Color("#22c55e"), 2))
+	_ghost_panel.offset_top = 68
+	_ghost_panel.offset_left = -235
+	_ghost_panel.offset_right = 235
+	_ghost_panel.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 18, Color("#16a34a"), 3))
 	_ghost_panel.visible = false
 	root.add_child(_ghost_panel)
 
@@ -488,33 +571,33 @@ func _build_mobile_hud() -> void:
 	_lbl_ghost_info.text = "Pratinjau"
 	_lbl_ghost_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lbl_ghost_info.add_theme_font_size_override("font_size", 14)
-	_lbl_ghost_info.add_theme_color_override("font_color", Color("#fef08a"))
+	_lbl_ghost_info.add_theme_color_override("font_color", Color("#4a2e19"))
 	gh_hbox.add_child(_lbl_ghost_info)
 
 	var btn_gh_rot := Button.new()
 	btn_gh_rot.text = "Putar 90°"
-	_style_button(btn_gh_rot, true, Color("#d97706"), 13)
+	_style_button(btn_gh_rot, true, Color("#f59e0b"), 13)
 	btn_gh_rot.pressed.connect(_cycle_build_rotation)
 	gh_hbox.add_child(btn_gh_rot)
 
 	_btn_ghost_confirm = Button.new()
 	_btn_ghost_confirm.text = "Bangun"
-	_style_button(_btn_ghost_confirm, true, Color("#16a34a"), 13)
+	_style_button(_btn_ghost_confirm, true, Color("#22c55e"), 13)
 	_btn_ghost_confirm.pressed.connect(_confirm_ghost_placement)
 	gh_hbox.add_child(_btn_ghost_confirm)
 
 	var btn_gh_cancel := Button.new()
 	btn_gh_cancel.text = "Batal"
-	_style_button(btn_gh_cancel, false, Color("#dc2626"), 13)
+	_style_button(btn_gh_cancel, true, Color("#ef4444"), 13)
 	btn_gh_cancel.pressed.connect(_clear_ghost_preview)
 	gh_hbox.add_child(btn_gh_cancel)
 
 	_sub_world_panel = PanelContainer.new()
 	_sub_world_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_sub_world_panel.offset_top = 60
+	_sub_world_panel.offset_top = 64
 	_sub_world_panel.offset_right = -16
-	_sub_world_panel.offset_left = -220
-	_sub_world_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.94), 16))
+	_sub_world_panel.offset_left = -232
+	_sub_world_panel.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 18, Color("#5a3b24"), 3))
 	_sub_world_panel.visible = false
 	root.add_child(_sub_world_panel)
 
@@ -524,7 +607,7 @@ func _build_mobile_hud() -> void:
 
 	var btn_save := Button.new()
 	btn_save.text = "Simpan Kota"
-	_style_button(btn_save, true, Color("#15803d"))
+	_style_button(btn_save, true, Color("#16a34a"))
 	btn_save.pressed.connect(_save_city_local)
 	world_vbox.add_child(btn_save)
 
@@ -590,16 +673,16 @@ func _build_mobile_hud() -> void:
 
 	_btn_update = Button.new()
 	_btn_update.text = "Cek Update"
-	_style_button(_btn_update, true, Color("#d97706"))
+	_style_button(_btn_update, true, Color("#f59e0b"))
 	_btn_update.pressed.connect(_on_update_button_pressed)
 	world_vbox.add_child(_btn_update)
 
 	_inspector_panel = PanelContainer.new()
 	_inspector_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_inspector_panel.offset_top = 72
-	_inspector_panel.offset_left = -195
-	_inspector_panel.offset_right = 195
-	_inspector_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.10, 0.15, 0.95), 16, Color("#38bdf8"), 2))
+	_inspector_panel.offset_left = -210
+	_inspector_panel.offset_right = 210
+	_inspector_panel.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 18, Color("#0284c7"), 3))
 	_inspector_panel.visible = false
 	root.add_child(_inspector_panel)
 
@@ -610,13 +693,13 @@ func _build_mobile_hud() -> void:
 	_lbl_insp_title = Label.new()
 	_lbl_insp_title.text = "Bangunan"
 	_lbl_insp_title.add_theme_font_size_override("font_size", 16)
-	_lbl_insp_title.add_theme_color_override("font_color", Color("#fef08a"))
+	_lbl_insp_title.add_theme_color_override("font_color", Color("#9a3412"))
 	insp_vbox.add_child(_lbl_insp_title)
 
 	_lbl_insp_meta = Label.new()
 	_lbl_insp_meta.text = "Lv.1"
 	_lbl_insp_meta.add_theme_font_size_override("font_size", 13)
-	_lbl_insp_meta.add_theme_color_override("font_color", Color("#cbd5e1"))
+	_lbl_insp_meta.add_theme_color_override("font_color", Color("#4a2e19"))
 	insp_vbox.add_child(_lbl_insp_meta)
 
 	var insp_btns := HBoxContainer.new()
@@ -632,13 +715,13 @@ func _build_mobile_hud() -> void:
 
 	var btn_insp_rot := Button.new()
 	btn_insp_rot.text = "Putar 90°"
-	_style_button(btn_insp_rot, true, Color("#d97706"), 13)
+	_style_button(btn_insp_rot, true, Color("#f59e0b"), 13)
 	btn_insp_rot.pressed.connect(_rotate_selected_building)
 	insp_btns.add_child(btn_insp_rot)
 
 	var btn_insp_del := Button.new()
 	btn_insp_del.text = "Hapus"
-	_style_button(btn_insp_del, true, Color("#dc2626"))
+	_style_button(btn_insp_del, true, Color("#ef4444"))
 	btn_insp_del.pressed.connect(_delete_selected_building)
 	insp_btns.add_child(btn_insp_del)
 
@@ -657,7 +740,7 @@ func _build_mobile_hud() -> void:
 func _set_category(cat_id: String) -> void:
 	_active_category = cat_id
 	for cid in _cat_buttons.keys():
-		_style_button(_cat_buttons[cid], cid == cat_id, Color("#0f766e"), 13)
+		_style_button(_cat_buttons[cid], cid == cat_id, Color("#16a34a"), 13)
 	_rebuild_palette_buttons()
 
 func _rebuild_palette_buttons() -> void:
@@ -674,12 +757,27 @@ func _rebuild_palette_buttons() -> void:
 		if i == _selected_catalog_idx:
 			selected_still_visible = true
 		var b := Button.new()
-		b.text = "%s (%dx%d)
-$%d" % [item["name"], item["w"], item["h"], item["cost"]]
-		b.custom_minimum_size = Vector2(116, 48)
+		var cid := str(item["id"])
+		b.text = "%s\n%dx%d • $%d" % [item["name"], item["w"], item["h"], item["cost"]]
+		var thumb := _load_tex("res://ui/thumbs/%s.png" % cid)
+		if thumb != null:
+			b.icon = thumb
+			b.expand_icon = true
+			b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(154, 60)
 		var idx := i
-		var accent := Color(str(item["colorRoof"]))
-		_style_button(b, idx == _selected_catalog_idx, accent, 13)
+		var is_sel := (idx == _selected_catalog_idx)
+		var card_bg := Color("#fde047") if is_sel else Color("#fffdf7")
+		var card_border := Color("#ea580c") if is_sel else Color("#855834")
+		b.add_theme_stylebox_override("normal", _make_pill_style(card_bg, 14, card_border, 3 if is_sel else 2))
+		b.add_theme_stylebox_override("hover", _make_pill_style(card_bg.lightened(0.06), 14, card_border, 3))
+		b.add_theme_stylebox_override("pressed", _make_pill_style(card_bg.darkened(0.08), 14, card_border, 2))
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		b.add_theme_color_override("font_color", Color("#4a2e19"))
+		b.add_theme_color_override("font_hover_color", Color("#2d190b"))
+		b.add_theme_color_override("font_pressed_color", Color("#2d190b"))
+		b.add_theme_font_size_override("font_size", 12)
 		b.pressed.connect(func(): _select_catalog_item(idx))
 		_pal_hbox.add_child(b)
 	if not selected_still_visible and first_visible != -1:
@@ -695,8 +793,13 @@ func _set_active_tool(tool_id: String) -> void:
 	_sub_build_panel.visible = (tool_id == "build")
 	_sub_road_panel.visible = (tool_id == "road")
 	for tid in _dock_buttons.keys():
-		var col := Color("#dc2626") if tid == "erase" else Color("#2563eb")
-		_style_button(_dock_buttons[tid], tid == tool_id, col, 14)
+		var base_col: Color = DOCK_COLORS.get(tid, Color("#22c55e"))
+		var is_sel: bool = (tid == tool_id)
+		var btn: Button = _dock_buttons[tid]
+		var col := base_col if is_sel else base_col.lerp(Color("#fff4de"), 0.55)
+		_style_button(btn, is_sel, base_col, 14)
+		if not is_sel:
+			btn.add_theme_stylebox_override("normal", _make_pill_style(col, 14, Color("#6b4423"), 2))
 
 func _select_catalog_item(idx: int) -> void:
 	_selected_catalog_idx = idx
@@ -707,7 +810,7 @@ func _select_catalog_item(idx: int) -> void:
 func _select_road_brush(brush_id: String) -> void:
 	_road_brush = brush_id
 	for bid in _road_brush_buttons.keys():
-		_style_button(_road_brush_buttons[bid], bid == brush_id, Color("#0284c7"), 14)
+		_style_button(_road_brush_buttons[bid], bid == brush_id, Color("#38bdf8"), 14)
 
 func _toggle_world_menu() -> void:
 	_sub_world_panel.visible = not _sub_world_panel.visible
@@ -1163,8 +1266,15 @@ func _build_ground(grid_size: int) -> void:
 	base.mesh = base_box
 	base.position = Vector3(size_world * 0.5, -0.78, size_world * 0.5)
 	var earth_mat := StandardMaterial3D.new()
-	earth_mat.albedo_color = Color("#7c5e44")
-	earth_mat.roughness = 0.95
+	var earth_tex := _load_tex("res://textures/earth_cliff.png")
+	if earth_tex != null:
+		earth_mat.albedo_texture = earth_tex
+		earth_mat.uv1_triplanar = true
+		earth_mat.uv1_scale = Vector3(0.45, 0.45, 0.45)
+		earth_mat.albedo_color = Color(1.0, 0.96, 0.92)
+	else:
+		earth_mat.albedo_color = Color("#7c5e44")
+	earth_mat.roughness = 0.94
 	base.material_override = earth_mat
 	city_root.add_child(base)
 
@@ -1174,47 +1284,98 @@ func _build_ground(grid_size: int) -> void:
 	grass.mesh = gbox
 	grass.position = Vector3(size_world * 0.5, -0.12, size_world * 0.5)
 	var grass_mat := StandardMaterial3D.new()
-	grass_mat.albedo_color = Color("#6fa85b")
-	grass_mat.roughness = 0.92
+	var grass_tex := _load_tex("res://textures/grass_tile.png")
+	if grass_tex != null:
+		grass_mat.albedo_texture = grass_tex
+		grass_mat.uv1_triplanar = true
+		grass_mat.uv1_scale = Vector3(0.36, 0.36, 0.36)
+		grass_mat.albedo_color = Color(1.02, 1.04, 0.96)
+	else:
+		grass_mat.albedo_color = Color("#6fa85b")
+	grass_mat.roughness = 0.90
 	grass.material_override = grass_mat
 	city_root.add_child(grass)
 
 func _build_river(tiles: Array) -> void:
+	_water_mat_ref = null
 	if tiles.is_empty():
 		return
 	var water_mat := StandardMaterial3D.new()
-	water_mat.albedo_color = Color(0.14, 0.54, 0.82, 0.92)
-	water_mat.roughness = 0.14
-	water_mat.metallic = 0.18
+	var water_tex := _load_tex("res://textures/water_river.png")
+	if water_tex != null:
+		water_mat.albedo_texture = water_tex
+		water_mat.uv1_triplanar = true
+		water_mat.uv1_scale = Vector3(0.55, 0.55, 0.55)
+		water_mat.albedo_color = Color(0.88, 0.97, 1.0, 0.94)
+	else:
+		water_mat.albedo_color = Color(0.14, 0.54, 0.82, 0.92)
+	water_mat.roughness = 0.16
+	water_mat.metallic = 0.15
 	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_water_mat_ref = water_mat
+
+	var bank_mat := StandardMaterial3D.new()
+	bank_mat.albedo_color = Color("#c8b08a")
+	bank_mat.roughness = 0.92
 
 	var box := BoxMesh.new()
 	box.size = Vector3(TILE_SIZE * 1.02, 0.08, TILE_SIZE * 1.02)
+	var bank_box := BoxMesh.new()
+	bank_box.size = Vector3(TILE_SIZE * 1.08, 0.04, TILE_SIZE * 1.08)
 	for cell in tiles:
 		var v: Vector2i = cell
+		var cx := (v.x + 0.5) * TILE_SIZE
+		var cz := (v.y + 0.5) * TILE_SIZE
+		var b := MeshInstance3D.new()
+		b.mesh = bank_box
+		b.material_override = bank_mat
+		b.position = Vector3(cx, 0.005, cz)
+		city_root.add_child(b)
 		var m := MeshInstance3D.new()
 		m.mesh = box
 		m.material_override = water_mat
-		m.position = Vector3((v.x + 0.5) * TILE_SIZE, 0.03, (v.y + 0.5) * TILE_SIZE)
+		m.position = Vector3(cx, 0.03, cz)
 		city_root.add_child(m)
 
 func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictionary) -> void:
 	var asphalt_mat := StandardMaterial3D.new()
-	asphalt_mat.albedo_color = Color("#374151")
-	asphalt_mat.roughness = 0.88
+	var asphalt_tex := _load_tex("res://textures/asphalt_road.png")
+	if asphalt_tex != null:
+		asphalt_mat.albedo_texture = asphalt_tex
+		asphalt_mat.uv1_triplanar = true
+		asphalt_mat.uv1_scale = Vector3(0.55, 0.55, 0.55)
+		asphalt_mat.albedo_color = Color(0.95, 0.96, 0.98)
+	else:
+		asphalt_mat.albedo_color = Color("#374151")
+	asphalt_mat.roughness = 0.86
+
+	var curb_mat := StandardMaterial3D.new()
+	var wall_tex := _load_tex("res://textures/wall_plaster.png")
+	if wall_tex != null:
+		curb_mat.albedo_texture = wall_tex
+		curb_mat.uv1_triplanar = true
+		curb_mat.uv1_scale = Vector3(0.9, 0.9, 0.9)
+	curb_mat.albedo_color = Color("#dfd6c5")
+	curb_mat.roughness = 0.88
 
 	var bridge_mat := StandardMaterial3D.new()
-	bridge_mat.albedo_color = Color("#94a3b8")
-	bridge_mat.roughness = 0.72
+	if wall_tex != null:
+		bridge_mat.albedo_texture = wall_tex
+		bridge_mat.uv1_triplanar = true
+		bridge_mat.uv1_scale = Vector3(0.7, 0.7, 0.7)
+	bridge_mat.albedo_color = Color("#cbd5e1")
+	bridge_mat.roughness = 0.74
 
+	var curb_box := BoxMesh.new()
+	curb_box.size = Vector3(TILE_SIZE * 1.0, 0.055, TILE_SIZE * 1.0)
 	var road_box := BoxMesh.new()
-	road_box.size = Vector3(TILE_SIZE * 0.96, 0.07, TILE_SIZE * 0.96)
+	road_box.size = Vector3(TILE_SIZE * 0.82, 0.075, TILE_SIZE * 0.82)
 	var bridge_box := BoxMesh.new()
 	bridge_box.size = Vector3(TILE_SIZE * 1.0, 0.18, TILE_SIZE * 1.0)
 	var mk_box := BoxMesh.new()
-	mk_box.size = Vector3(0.24, 0.02, 0.24)
+	mk_box.size = Vector3(0.22, 0.02, 0.22)
 	var mk_mat := StandardMaterial3D.new()
-	mk_mat.albedo_color = Color("#e2e8f0")
+	mk_mat.albedo_color = Color("#fef08a")
 
 	for pt in road_tiles:
 		if not (pt is Array and pt.size() >= 2):
@@ -1225,21 +1386,34 @@ func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictiona
 		var is_bridge := bridge_set.has(key) or river_set.has(key)
 		var cx := (gx + 0.5) * TILE_SIZE
 		var cz := (gy + 0.5) * TILE_SIZE
+		if not is_bridge:
+			var curb := MeshInstance3D.new()
+			curb.mesh = curb_box
+			curb.material_override = curb_mat
+			curb.position = Vector3(cx, 0.025, cz)
+			city_root.add_child(curb)
 		var m := MeshInstance3D.new()
 		m.mesh = bridge_box if is_bridge else road_box
 		m.material_override = bridge_mat if is_bridge else asphalt_mat
-		m.position = Vector3(cx, 0.12 if is_bridge else 0.04, cz)
+		m.position = Vector3(cx, 0.12 if is_bridge else 0.042, cz)
 		city_root.add_child(m)
 		var mk := MeshInstance3D.new()
 		mk.mesh = mk_box
 		mk.material_override = mk_mat
-		mk.position = Vector3(cx, 0.22 if is_bridge else 0.085, cz)
+		mk.position = Vector3(cx, 0.22 if is_bridge else 0.088, cz)
 		city_root.add_child(mk)
 
 func _build_main_railway(grid_size: int, track_col: int) -> void:
 	var ballast_mat := StandardMaterial3D.new()
-	ballast_mat.albedo_color = Color("#8d877f")
-	ballast_mat.roughness = 0.95
+	var bal_tex := _load_tex("res://textures/rail_ballast.png")
+	if bal_tex != null:
+		ballast_mat.albedo_texture = bal_tex
+		ballast_mat.uv1_triplanar = true
+		ballast_mat.uv1_scale = Vector3(0.65, 0.65, 0.65)
+		ballast_mat.albedo_color = Color(0.98, 0.96, 0.92)
+	else:
+		ballast_mat.albedo_color = Color("#8d877f")
+	ballast_mat.roughness = 0.94
 
 	var steel_mat := StandardMaterial3D.new()
 	steel_mat.albedo_color = Color("#cbd5e1")
@@ -1251,7 +1425,7 @@ func _build_main_railway(grid_size: int, track_col: int) -> void:
 
 	var ballast := MeshInstance3D.new()
 	var bbox := BoxMesh.new()
-	bbox.size = Vector3(TILE_SIZE * 0.88, 0.12, length_world)
+	bbox.size = Vector3(TILE_SIZE * 0.90, 0.12, length_world)
 	ballast.mesh = bbox
 	ballast.material_override = ballast_mat
 	ballast.position = Vector3(cx, 0.06, length_world * 0.5)
@@ -1270,10 +1444,16 @@ func _build_custom_rails(rail_tiles: Array) -> void:
 	if rail_tiles.is_empty():
 		return
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#6d6a65")
+	var bal_tex := _load_tex("res://textures/rail_ballast.png")
+	if bal_tex != null:
+		mat.albedo_texture = bal_tex
+		mat.uv1_triplanar = true
+		mat.uv1_scale = Vector3(0.65, 0.65, 0.65)
+	else:
+		mat.albedo_color = Color("#6d6a65")
 	mat.roughness = 0.9
 	var box := BoxMesh.new()
-	box.size = Vector3(TILE_SIZE * 0.78, 0.1, TILE_SIZE * 0.78)
+	box.size = Vector3(TILE_SIZE * 0.80, 0.1, TILE_SIZE * 0.80)
 	for pt in rail_tiles:
 		if pt is Array and pt.size() >= 2:
 			var m := MeshInstance3D.new()
@@ -1294,7 +1474,9 @@ func _build_station(rect: Dictionary, is_indo: bool) -> void:
 	if ResourceLoader.exists("res://models/stasiun_krl.glb"):
 		var spacked := load("res://models/stasiun_krl.glb") as PackedScene
 		if spacked != null:
-			root.add_child(spacked.instantiate())
+			var sinst := spacked.instantiate()
+			_enhance_glb_materials(sinst)
+			root.add_child(sinst)
 			return
 
 	var plat_mat := StandardMaterial3D.new()
@@ -1321,35 +1503,54 @@ func _build_trees(tree_tiles: Array) -> void:
 	if tree_tiles.is_empty():
 		return
 	var trunk_mat := StandardMaterial3D.new()
-	trunk_mat.albedo_color = Color("#6d4c41")
+	trunk_mat.albedo_color = Color("#795548")
+	trunk_mat.roughness = 0.92
 	var leaf_mat := StandardMaterial3D.new()
-	leaf_mat.albedo_color = Color("#2e7d32")
-	leaf_mat.roughness = 0.85
+	leaf_mat.albedo_color = Color("#43a047")
+	leaf_mat.roughness = 0.82
+	var top_leaf_mat := StandardMaterial3D.new()
+	top_leaf_mat.albedo_color = Color("#66bb6a")
+	top_leaf_mat.roughness = 0.78
 
 	var trunk_mesh := CylinderMesh.new()
 	trunk_mesh.top_radius = 0.08
-	trunk_mesh.bottom_radius = 0.11
-	trunk_mesh.height = 0.55
+	trunk_mesh.bottom_radius = 0.12
+	trunk_mesh.height = 0.56
 
 	var crown_mesh := SphereMesh.new()
 	crown_mesh.radius = 0.44
-	crown_mesh.height = 0.88
+	crown_mesh.height = 0.82
+	var puff_mesh := SphereMesh.new()
+	puff_mesh.radius = 0.30
+	puff_mesh.height = 0.56
 
 	for pt in tree_tiles:
 		if pt is Array and pt.size() >= 2:
-			var cx := (int(pt[0]) + 0.5) * TILE_SIZE
-			var cz := (int(pt[1]) + 0.5) * TILE_SIZE
+			var gx := int(pt[0])
+			var gy := int(pt[1])
+			var cx := (gx + 0.5) * TILE_SIZE
+			var cz := (gy + 0.5) * TILE_SIZE
+			var sc := 0.90 + float((gx * 7 + gy * 13) % 5) * 0.06
 			var t := MeshInstance3D.new()
 			t.mesh = trunk_mesh
 			t.material_override = trunk_mat
-			t.position = Vector3(cx, 0.27, cz)
+			t.position = Vector3(cx, 0.28 * sc, cz)
+			t.scale = Vector3.ONE * sc
 			city_root.add_child(t)
 
 			var c := MeshInstance3D.new()
 			c.mesh = crown_mesh
 			c.material_override = leaf_mat
-			c.position = Vector3(cx, 0.80, cz)
+			c.position = Vector3(cx, 0.78 * sc, cz)
+			c.scale = Vector3.ONE * sc
 			city_root.add_child(c)
+
+			var p := MeshInstance3D.new()
+			p.mesh = puff_mesh
+			p.material_override = top_leaf_mat
+			p.position = Vector3(cx + 0.10 * sc, 1.04 * sc, cz - 0.08 * sc)
+			p.scale = Vector3.ONE * sc
+			city_root.add_child(p)
 
 func _toggle_auto_road() -> void:
 	_auto_road = not _auto_road
@@ -1506,6 +1707,7 @@ func _build_building(b: Dictionary) -> void:
 			var upg_lv := int(b.get("upgradeLevel", 1))
 			if upg_lv > 1:
 				inst.scale = Vector3(1.0, 1.0 + (upg_lv - 1) * 0.14, 1.0)
+			_enhance_glb_materials(inst)
 			city_root.add_child(inst)
 			return
 
