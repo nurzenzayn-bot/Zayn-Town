@@ -115,7 +115,7 @@ Zayn-Town/
 Repository ini dilengkapi workflow [`.github/workflows/godot-ci.yml`](.github/workflows/godot-ci.yml) dan konfigurasi [`export_presets.cfg`](export_presets.cfg) yang otomatis berjalan setiap kali ada push ke branch `main`, tag `v*`, atau dijalankan manual lewat tab **Actions**.
 
 Platform yang otomatis dibangun:
-- **Android**: `ZaynTown-debug.apk` (arm64-v8a, sudah mengaktifkan izin `INTERNET` untuk fitur in-app update)
+- **Android**: `ZaynTown-release.apk` (arm64-v8a, **release APK bertanda tangan** via GitHub Secrets, izin `INTERNET` aktif untuk fitur in-app update)
 - **Windows Desktop**: `ZaynTown.exe` (x86_64, `embed_pck=true`)
 - **Linux**: `ZaynTown.x86_64` (x86_64, `embed_pck=true`)
 

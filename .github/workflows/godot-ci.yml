@@ -114,10 +114,22 @@ jobs:
       - name: Import project resources
         run: godot --headless --import --quit || true
 
-      - name: Export Android Debug APK
+      - name: Export Android Release APK
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_RELEASE_KEYSTORE_USER }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
         run: |
           mkdir -p build/android
-          godot --headless --verbose --export-debug "Android" "build/android/${EXPORT_NAME}-debug.apk"
+          KEYSTORE_PATH="$RUNNER_TEMP/zayntown-release.jks"
+          if [ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" ]; then
+            echo "ERROR: Secret ANDROID_RELEASE_KEYSTORE_BASE64 belum diset!"
+            exit 1
+          fi
+          printf "%s" "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$KEYSTORE_PATH"
+          godot --headless --verbose --export-release "Android" "build/android/${EXPORT_NAME}-release.apk"
+          rm -f "$KEYSTORE_PATH"
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4

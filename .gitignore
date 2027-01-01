@@ -10,6 +10,10 @@
 *.pck
 *.zip
 
+# Signing keys (never commit!)
+*.jks
+*.keystore
+
 # OS files
 .DS_Store
 Thumbs.db
