@@ -33,6 +33,14 @@ jobs:
             mv "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           fi
 
+      - name: Stamp version 1.0.x
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${VER}\"/" version.json
+          sed -i "s/application\/file_version=\"[^\"]*\"/application\/file_version=\"${VER}.0\"/" export_presets.cfg
+          sed -i "s/application\/product_version=\"[^\"]*\"/application\/product_version=\"${VER}.0\"/" export_presets.cfg
+          echo "Stamped Windows version: ${VER}"
+
       - name: Import project resources
         run: godot --headless --import --quit || true
 
@@ -64,6 +72,12 @@ jobs:
           if [ -d "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" ] && [ ! -d "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable" ]; then
             mv "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           fi
+
+      - name: Stamp version 1.0.x
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${VER}\"/" version.json
+          echo "Stamped Linux version: ${VER}"
 
       - name: Import project resources
         run: godot --headless --import --quit || true
@@ -110,6 +124,14 @@ jobs:
           ls -la "$HOME/.config/godot/" "$HOME/.android/" || true
           cat "$HOME/.config/godot/editor_settings-4.3.tres" 2>/dev/null || true
           ls -la /usr/lib/android-sdk/build-tools/ 2>/dev/null || ls -la "$ANDROID_HOME/build-tools/" 2>/dev/null || true
+
+      - name: Stamp version 1.0.x
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${VER}\"/" version.json
+          sed -i "s/^version\/code=[0-9]\+/version\/code=${{ github.run_number }}/" export_presets.cfg
+          sed -i "s/^version\/name=\"[^\"]*\"/version\/name=\"${VER}\"/" export_presets.cfg
+          echo "Stamped Android version: ${VER} (code ${{ github.run_number }})"
 
       - name: Import project resources
         run: godot --headless --import --quit || true
@@ -171,8 +193,9 @@ jobs:
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           else
             SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+            VER="1.0.${{ github.run_number }}"
             echo "tag=latest" >> "$GITHUB_OUTPUT"
-            echo "name=Zayn Town Latest Release (${SHORT_SHA})" >> "$GITHUB_OUTPUT"
+            echo "name=Zayn Town v${VER} (${SHORT_SHA})" >> "$GITHUB_OUTPUT"
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
