@@ -196,16 +196,31 @@ func _load_tex(res_path: String) -> Texture2D:
 			return t
 	return null
 
+var _toon_outline_mat: StandardMaterial3D = null
+
+func _get_toon_outline_mat() -> StandardMaterial3D:
+	if _toon_outline_mat == null:
+		_toon_outline_mat = StandardMaterial3D.new()
+		_toon_outline_mat.albedo_color = Color("#4a2e19")
+		_toon_outline_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_toon_outline_mat.cull_mode = BaseMaterial3D.CULL_FRONT
+		_toon_outline_mat.grow = true
+		_toon_outline_mat.grow_amount = 0.026
+	return _toon_outline_mat
+
 func _enhance_glb_materials(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
 			var wall_tex := _load_tex("res://textures/wall_plaster.png")
 			var roof_tex := _load_tex("res://textures/roof_terracotta.png")
+			var outline := _get_toon_outline_mat()
 			for s in range(mi.mesh.get_surface_count()):
 				var orig := mi.get_active_material(s)
 				if orig is StandardMaterial3D:
 					var sm := orig.duplicate() as StandardMaterial3D
+					sm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+					sm.specular_mode = BaseMaterial3D.SPECULAR_TOON
 					if sm.albedo_texture == null:
 						var c := sm.albedo_color
 						var is_roof := (c.r > 0.42 and c.r > c.g * 1.25 and c.b < 0.45)
@@ -217,6 +232,8 @@ func _enhance_glb_materials(node: Node) -> void:
 							var lum := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
 							sm.albedo_color = c.darkened(0.06) if lum > 0.82 else c
 							sm.roughness = clampf(sm.roughness, 0.65, 0.94)
+					if sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+						sm.next_pass = outline
 					mi.set_surface_override_material(s, sm)
 	for ch in node.get_children():
 		_enhance_glb_materials(ch)
@@ -323,6 +340,37 @@ func _make_icon_rect(res_path: String, sz: int = 24) -> TextureRect:
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	return tr
 
+func _make_round_top_btn(icon_path: String, caption: String, bg_col: Color, on_press: Callable) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 3)
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(62, 62)
+	b.icon = _load_tex(icon_path)
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.add_theme_constant_override("icon_max_width", 36)
+	var sb := _make_pill_style(bg_col, 31, Color("#4a2e19"), 3)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", _make_pill_style(bg_col.lightened(0.1), 31, Color("#4a2e19"), 3))
+	b.add_theme_stylebox_override("pressed", _make_pill_style(bg_col.darkened(0.1), 31, Color("#4a2e19"), 2))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.pressed.connect(on_press)
+	box.add_child(b)
+	var lbl := Label.new()
+	lbl.text = caption
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.add_theme_color_override("font_outline_color", Color("#3b210e"))
+	lbl.add_theme_constant_override("outline_size", 4)
+	box.add_child(lbl)
+	return box
+
 func _build_mobile_hud() -> void:
 	for c in hud_layer.get_children():
 		if c != file_dialog and c != update_overlay:
@@ -355,9 +403,35 @@ func _build_mobile_hud() -> void:
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(top_row)
 
+	var brand_vbox := VBoxContainer.new()
+	brand_vbox.add_theme_constant_override("separation", -8)
+	brand_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(brand_vbox)
+	var bwrap := HBoxContainer.new()
+	bwrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bpad := Control.new()
+	bpad.custom_minimum_size = Vector2(20, 0)
+	bwrap.add_child(bpad)
+	var bpill := PanelContainer.new()
+	var bsb := _make_pill_style(Color("#fff9ee"), 12, Color("#5a3b24"), 2)
+	bsb.content_margin_left = 10
+	bsb.content_margin_right = 10
+	bsb.content_margin_top = 2
+	bsb.content_margin_bottom = 2
+	bpill.add_theme_stylebox_override("panel", bsb)
+	var lbl_brand := Label.new()
+	lbl_brand.text = "ZAYN TOWN"
+	lbl_brand.add_theme_font_size_override("font_size", 13)
+	lbl_brand.add_theme_color_override("font_color", Color("#f59e0b"))
+	lbl_brand.add_theme_color_override("font_outline_color", Color("#4a2e19"))
+	lbl_brand.add_theme_constant_override("outline_size", 4)
+	bpill.add_child(lbl_brand)
+	bwrap.add_child(bpill)
+	brand_vbox.add_child(bwrap)
+
 	var info_pill := PanelContainer.new()
-	info_pill.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 20, Color("#5a3b24"), 3))
-	top_row.add_child(info_pill)
+	info_pill.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 24, Color("#5a3b24"), 3))
+	brand_vbox.add_child(info_pill)
 
 	var info_hbox := HBoxContainer.new()
 	info_hbox.add_theme_constant_override("separation", 10)
@@ -403,26 +477,11 @@ func _build_mobile_hud() -> void:
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.add_child(top_spacer)
 
-	var btn_rot := Button.new()
-	btn_rot.text = "Putar 45°"
-	btn_rot.icon = _load_tex("res://ui/icons/icon_rotate.png")
-	btn_rot.expand_icon = true
-	btn_rot.custom_minimum_size = Vector2(118, 42)
-	_style_button(btn_rot, true, Color("#f59e0b"), 14)
-	btn_rot.pressed.connect(func():
+	top_row.add_child(_make_round_top_btn("res://ui/icons/icon_rotate.png", "Putar 45°", Color("#f59e0b"), func():
 		if _camera_rig != null:
 			_camera_rig.rotate_step(45.0)
-	)
-	top_row.add_child(btn_rot)
-
-	_btn_world = Button.new()
-	_btn_world.text = "Menu Dunia"
-	_btn_world.icon = _load_tex("res://ui/icons/icon_world.png")
-	_btn_world.expand_icon = true
-	_btn_world.custom_minimum_size = Vector2(138, 42)
-	_style_button(_btn_world, true, Color("#22c55e"), 14)
-	_btn_world.pressed.connect(_toggle_world_menu)
-	top_row.add_child(_btn_world)
+	))
+	top_row.add_child(_make_round_top_btn("res://ui/icons/icon_world.png", "Menu Dunia", Color("#22c55e"), _toggle_world_menu))
 
 	# --- 2. MIDDLE EXPANDING SPACER (Area sentuh bebas ke peta 3D) ---
 	var mid_spacer := Control.new()
@@ -472,14 +531,14 @@ func _build_mobile_hud() -> void:
 
 	var btn_left := Button.new()
 	btn_left.text = "◀"
-	btn_left.custom_minimum_size = Vector2(44, 80)
+	btn_left.custom_minimum_size = Vector2(44, 120)
 	_style_button(btn_left, true, Color("#f59e0b"), 18)
 	btn_left.pressed.connect(func(): _pal_scroll.scroll_horizontal = maxi(0, _pal_scroll.scroll_horizontal - 420))
 	pal_row.add_child(btn_left)
 
 	_pal_scroll = ScrollContainer.new()
 	_pal_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pal_scroll.custom_minimum_size = Vector2(0, 84)
+	_pal_scroll.custom_minimum_size = Vector2(0, 126)
 	_pal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_pal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	pal_row.add_child(_pal_scroll)
@@ -490,7 +549,7 @@ func _build_mobile_hud() -> void:
 
 	var btn_right := Button.new()
 	btn_right.text = "▶"
-	btn_right.custom_minimum_size = Vector2(44, 80)
+	btn_right.custom_minimum_size = Vector2(44, 120)
 	_style_button(btn_right, true, Color("#f59e0b"), 18)
 	btn_right.pressed.connect(func(): _pal_scroll.scroll_horizontal += 420)
 	pal_row.add_child(btn_right)
@@ -764,10 +823,10 @@ func _set_category(cat_id: String) -> void:
 func _rebuild_palette_buttons() -> void:
 	for c in _pal_hbox.get_children():
 		c.queue_free()
-	# Hitung lebar kartu dinamis agar pas tampil 6 kartu lega per layar
 	var vp_w := get_viewport().get_visible_rect().size.x
-	var avail_w := maxf(1080.0, vp_w - 172.0)
-	var card_w := clampf((avail_w - 50.0) / 6.0, 196.0, 250.0)
+	var avail_w := maxf(960.0, vp_w - 172.0)
+	var card_w := clampf((avail_w - 50.0) / 6.0, 138.0, 196.0)
+	var coin_tex := _load_tex("res://ui/icons/icon_coin.png")
 	var first_visible := -1
 	var selected_still_visible := false
 	for i in range(CATALOG.size()):
@@ -778,35 +837,70 @@ func _rebuild_palette_buttons() -> void:
 			first_visible = i
 		if i == _selected_catalog_idx:
 			selected_still_visible = true
-		var b := Button.new()
-		var cid := str(item["id"])
-		b.text = "%s\n%dx%d • $%d" % [item["name"], item["w"], item["h"], item["cost"]]
-		var thumb := _load_tex("res://ui/thumbs/%s.png" % cid)
-		if thumb != null:
-			b.icon = thumb
-			b.expand_icon = true
-			b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.add_theme_constant_override("icon_max_width", 56)
-			b.add_theme_constant_override("h_separation", 10)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(card_w, 78)
 		var idx := i
+		var cid := str(item["id"])
 		var is_sel := (idx == _selected_catalog_idx)
-		var card_bg := Color("#fde047") if is_sel else Color("#fffdf7")
-		var card_border := Color("#ea580c") if is_sel else Color("#855834")
-		var sb_n := _make_pill_style(card_bg, 16, card_border, 3 if is_sel else 2)
-		sb_n.content_margin_left = 10
-		sb_n.content_margin_right = 10
-		b.add_theme_stylebox_override("normal", sb_n)
-		b.add_theme_stylebox_override("hover", _make_pill_style(card_bg.lightened(0.06), 16, card_border, 3))
-		b.add_theme_stylebox_override("pressed", _make_pill_style(card_bg.darkened(0.08), 16, card_border, 2))
-		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		b.add_theme_color_override("font_color", Color("#4a2e19"))
-		b.add_theme_color_override("font_hover_color", Color("#2d190b"))
-		b.add_theme_color_override("font_pressed_color", Color("#2d190b"))
-		b.add_theme_font_size_override("font_size", 14)
-		b.pressed.connect(func(): _select_catalog_item(idx))
-		_pal_hbox.add_child(b)
+
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(card_w, 120)
+		var card_bg := Color("#fef08a") if is_sel else Color("#fffdf7")
+		var card_border := Color("#ea580c") if is_sel else Color("#6b4423")
+		card.add_theme_stylebox_override("normal", _make_pill_style(card_bg, 16, card_border, 3 if is_sel else 2))
+		card.add_theme_stylebox_override("hover", _make_pill_style(card_bg.lightened(0.05), 16, card_border, 3))
+		card.add_theme_stylebox_override("pressed", _make_pill_style(card_bg.darkened(0.07), 16, card_border, 2))
+		card.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		card.pressed.connect(func(): _select_catalog_item(idx))
+
+		var cm := MarginContainer.new()
+		cm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		cm.add_theme_constant_override("margin_left", 9)
+		cm.add_theme_constant_override("margin_right", 9)
+		cm.add_theme_constant_override("margin_top", 6)
+		cm.add_theme_constant_override("margin_bottom", 9)
+		cm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(cm)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 2)
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cm.add_child(cv)
+
+		var top_c := HBoxContainer.new()
+		top_c.alignment = BoxContainer.ALIGNMENT_END
+		top_c.add_theme_constant_override("separation", 3)
+		top_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var ci := TextureRect.new()
+		ci.texture = coin_tex
+		ci.custom_minimum_size = Vector2(16, 16)
+		ci.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ci.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ci.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top_c.add_child(ci)
+		var clbl := Label.new()
+		clbl.text = str(item["cost"])
+		clbl.add_theme_font_size_override("font_size", 12)
+		clbl.add_theme_color_override("font_color", Color("#7c4a1d"))
+		clbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top_c.add_child(clbl)
+		cv.add_child(top_c)
+
+		var sp := TextureRect.new()
+		sp.texture = _load_tex("res://ui/thumbs/%s.png" % cid)
+		sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cv.add_child(sp)
+
+		var nlbl := Label.new()
+		nlbl.text = str(item["name"])
+		nlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nlbl.add_theme_font_size_override("font_size", 13)
+		nlbl.add_theme_color_override("font_color", Color("#4a2e19"))
+		nlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cv.add_child(nlbl)
+
+		_pal_hbox.add_child(card)
 	if not selected_still_visible and first_visible != -1:
 		_selected_catalog_idx = first_visible
 		_rebuild_palette_buttons()
@@ -1571,6 +1665,39 @@ func _build_roads(road_tiles: Array, bridge_set: Dictionary, river_set: Dictiona
 				mk.material_override = mk_mat
 				mk.position = Vector3(cx, 0.084, cz)
 				city_root.add_child(mk)
+			elif deg >= 3:
+				# Zebra Cross 3D otomatis di mulut perempatan & pertigaan!
+				var z_mat := StandardMaterial3D.new()
+				z_mat.albedo_color = Color("#f8fafc")
+				var zb_ns := BoxMesh.new()
+				zb_ns.size = Vector3(0.10, 0.014, 0.24)
+				var zb_ew := BoxMesh.new()
+				zb_ew.size = Vector3(0.24, 0.014, 0.10)
+				for off in [-0.34, -0.17, 0.0, 0.17, 0.34]:
+					if has_n:
+						var zn := MeshInstance3D.new()
+						zn.mesh = zb_ns
+						zn.material_override = z_mat
+						zn.position = Vector3(cx + off, 0.084, cz - 0.54)
+						city_root.add_child(zn)
+					if has_s:
+						var zs := MeshInstance3D.new()
+						zs.mesh = zb_ns
+						zs.material_override = z_mat
+						zs.position = Vector3(cx + off, 0.084, cz + 0.54)
+						city_root.add_child(zs)
+					if has_w:
+						var zw := MeshInstance3D.new()
+						zw.mesh = zb_ew
+						zw.material_override = z_mat
+						zw.position = Vector3(cx - 0.54, 0.084, cz + off)
+						city_root.add_child(zw)
+					if has_e:
+						var ze := MeshInstance3D.new()
+						ze.mesh = zb_ew
+						ze.material_override = z_mat
+						ze.position = Vector3(cx + 0.54, 0.084, cz + off)
+						city_root.add_child(ze)
 
 func _build_main_railway(grid_size: int, track_col: int) -> void:
 	var ballast_mat := StandardMaterial3D.new()

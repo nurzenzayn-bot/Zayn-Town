@@ -21,9 +21,9 @@ signal map_tapped(screen_pos: Vector2)
 @onready var camera: Camera3D = $Pivot/Camera3D
 
 var _target_pos: Vector3 = Vector3.ZERO
-var _target_zoom: float = 26.0
+var _target_zoom: float = 22.0
 var _target_yaw: float = deg_to_rad(45.0)
-var _target_pitch: float = deg_to_rad(-42.0)
+var _target_pitch: float = deg_to_rad(-35.264)
 
 var _mouse_left_down: bool = false
 var _mouse_left_start: Vector2 = Vector2.ZERO
@@ -42,13 +42,17 @@ var _has_twist_angle: bool = false
 func _ready() -> void:
 	rotation.y = _target_yaw
 	pivot.rotation.x = _target_pitch
-	camera.position = Vector3(0.0, 0.0, _target_zoom)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.near = 0.5
+	camera.far = 800.0
+	camera.position = Vector3(0.0, 0.0, 140.0)
+	camera.size = _target_zoom
 
 func focus_on_grid(grid_size: int, tile_size: float) -> void:
 	_follow_node = null
 	var center := Vector3(grid_size * tile_size * 0.5, 0.0, grid_size * tile_size * 0.5)
 	_target_pos = center
-	_target_zoom = clampf(grid_size * tile_size * 0.85, min_zoom, max_zoom)
+	_target_zoom = clampf(grid_size * tile_size * 0.72, min_zoom, max_zoom)
 
 func rotate_step(degrees: float = 45.0) -> void:
 	_target_yaw += deg_to_rad(degrees)
@@ -73,7 +77,8 @@ func _process(delta: float) -> void:
 	global_position = global_position.lerp(_target_pos, minf(1.0, delta * 9.0))
 	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 10.0))
 	pivot.rotation.x = lerpf(pivot.rotation.x, _target_pitch, minf(1.0, delta * 10.0))
-	camera.position.z = lerpf(camera.position.z, _target_zoom, minf(1.0, delta * 10.0))
+	camera.position.z = 140.0
+	camera.size = lerpf(camera.size, _target_zoom, minf(1.0, delta * 10.0))
 
 func _handle_keyboard_pan(delta: float) -> void:
 	var dir := Vector2.ZERO
