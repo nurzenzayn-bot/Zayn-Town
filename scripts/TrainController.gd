@@ -1,6 +1,8 @@
 extends Node3D
 class_name TrainController
 
+signal station_arrived()
+
 ## Kereta 3 gerbong (KRL / JP) yang melaju di jalur utama dan berhenti otomatis di stasiun.
 
 var track_x: float = 0.0
@@ -100,6 +102,7 @@ func _process(delta: float) -> void:
 			position.z = station_z
 			_dwell_timer = dwell_duration
 			_stopped_this_pass = true
+			station_arrived.emit()
 			return
 
 	if position.z >= max_z:

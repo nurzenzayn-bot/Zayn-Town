@@ -1217,6 +1217,15 @@ func _on_night_pressed() -> void:
 # ============================================================================
 # RENDER 3D DIORAMA KOTA
 # ============================================================================
+func _on_train_station_arrived() -> void:
+	if not bool(_city_data.get("freeBuild", true)):
+		var stats: Dictionary = _city_data.get("stats", {})
+		var pop := int(stats.get("population", 0))
+		var fare := maxi(15, pop / 10)
+		_city_data["cash"] = int(_city_data.get("cash", 0)) + fare
+		_update_hud_stats()
+		_show_toast("KRL tiba di stasiun! Tiket +$%d" % fare)
+
 func _rebuild_world_meshes(reset_cam: bool) -> void:
 	for child in city_root.get_children():
 		child.queue_free()
@@ -1260,11 +1269,13 @@ func _rebuild_world_meshes(reset_cam: bool) -> void:
 	train.setup_train((track_col + 0.5) * TILE_SIZE, -2.0 * TILE_SIZE, (_grid_size + 2.0) * TILE_SIZE, station_center_z, theme_str == "indo")
 	train.set_night_mode(_is_night)
 	_active_train = train
+	train.station_arrived.connect(_on_train_station_arrived)
 
-	# Warga 3D berjalan kaki + mobil/angkot di atas jalan
+	# Warga 3D di trotoar + mobil 2 lajur kiri anti-tabrak + berhenti saat KRL lewat
 	var traffic := CityTraffic.new()
 	city_root.add_child(traffic)
-	traffic.rebuild_traffic(_city_data.get("roadTiles", []), TILE_SIZE, 50, 20)
+	traffic.set_rail_crossing((track_col + 0.5) * TILE_SIZE, train)
+	traffic.rebuild_traffic(_city_data.get("roadTiles", []), TILE_SIZE, 48, 20)
 	_traffic = traffic
 
 	if reset_cam and _camera_rig != null:
