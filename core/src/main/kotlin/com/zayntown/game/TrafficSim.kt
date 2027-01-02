@@ -21,21 +21,18 @@ data class Pedestrian(
     var dy: Int,
     var speed: Float,
     val color: Color,
-    val side: Float // +0.42f or -0.42f sidewalk offset
+    val side: Float
 )
 
 class TrafficSim(private val city: CityModel) {
     val cars = mutableListOf<RoadCar>()
     val pedestrians = mutableListOf<Pedestrian>()
 
-    // KRL Commuter Line runs along city.railRow
     var trainX: Float = 2f
     var trainDir: Int = 1
     var trainStopTimer: Float = 0f
-    var lastStationIncome: Int = 0
     private var lastStoppedStationX: Int = -99
 
-    private var economyTimer = 0f
     private val carSprites = arrayOf("car_blue", "car_red", "car_yellow", "car_white")
     private val pedColors = arrayOf(
         Color(0.95f, 0.35f, 0.35f, 1f),
@@ -46,10 +43,10 @@ class TrafficSim(private val city: CityModel) {
     )
 
     init {
-        respawnAgents()
+        respawnAgents(1.0f)
     }
 
-    fun respawnAgents() {
+    fun respawnAgents(densityMult: Float = 1.0f) {
         cars.clear()
         pedestrians.clear()
         val roadTiles = mutableListOf<Pair<Int, Int>>()
@@ -60,7 +57,7 @@ class TrafficSim(private val city: CityModel) {
         }
         if (roadTiles.isEmpty()) return
 
-        val carCount = (roadTiles.size / 3).coerceIn(6, 26)
+        val carCount = ((roadTiles.size / 3f) * densityMult).toInt().coerceIn(4, 38)
         repeat(carCount) {
             val (rx, ry) = roadTiles[Random.nextInt(roadTiles.size)]
             val dirs = validRoadDirs(rx, ry)
@@ -77,7 +74,7 @@ class TrafficSim(private val city: CityModel) {
             )
         }
 
-        val pedCount = (roadTiles.size / 2).coerceIn(10, 40)
+        val pedCount = ((roadTiles.size / 2f) * densityMult).toInt().coerceIn(6, 52)
         repeat(pedCount) {
             val (rx, ry) = roadTiles[Random.nextInt(roadTiles.size)]
             val dirs = validRoadDirs(rx, ry)
@@ -109,12 +106,6 @@ class TrafficSim(private val city: CityModel) {
         updateTrain(dt, onTrainIncome)
         updateCars(dt)
         updatePedestrians(dt)
-
-        economyTimer += dt
-        if (economyTimer >= 6.0f) {
-            economyTimer = 0f
-            city.collectEconomyTick()
-        }
     }
 
     private fun updateTrain(dt: Float, onTrainIncome: (Int) -> Unit) {
@@ -133,7 +124,6 @@ class TrafficSim(private val city: CityModel) {
             lastStoppedStationX = -99
         }
 
-        // Check if passing a KRL station to stop & earn ticket income
         val tx = trainX.toInt()
         for (b in city.buildings) {
             if (b.id == "stasiun_krl" || b.id == "stasiun_cabang") {
@@ -144,7 +134,6 @@ class TrafficSim(private val city: CityModel) {
                     lastStoppedStationX = stationCenterX
                     trainStopTimer = 2.4f
                     val ticket = 25 + (city.population / 10)
-                    lastStationIncome = ticket
                     if (!city.sandboxMode) city.coins += ticket
                     onTrainIncome(ticket)
                 }
@@ -158,14 +147,12 @@ class TrafficSim(private val city: CityModel) {
             val cx = c.gx.toInt()
             val cy = c.gy.toInt()
 
-            // Stop before KRL crossing when train is nearby
             val nextX = (c.gx + c.dx * 0.65f).toInt()
             val nextY = (c.gy + c.dy * 0.65f).toInt()
             val trainNear = city.inBounds(nextX, nextY) &&
                 city.tiles[nextX][nextY] == TileKind.CROSSING &&
                 abs(trainX - nextX) < 3.6f
 
-            // Simple collision avoidance with car ahead in same direction
             var blocked = trainNear
             if (!blocked) {
                 for (j in cars.indices) {
@@ -184,24 +171,19 @@ class TrafficSim(private val city: CityModel) {
             c.stopped = blocked
             if (blocked) continue
 
-            val prevTileX = cx
-            val prevTileY = cy
             c.gx += c.dx * c.speed * dt
             c.gy += c.dy * c.speed * dt
-
-            // Snap at tile center to choose next valid direction (no U-turn unless dead-end)
             val newX = c.gx.toInt()
             val newY = c.gy.toInt()
-            if (newX != prevTileX || newY != prevTileY) {
+            if (newX != cx || newY != cy) {
                 if (!city.isRoadConnectable(newX, newY)) {
-                    c.gx = prevTileX + 0.5f
-                    c.gy = prevTileY + 0.5f
-                    val dirs = validRoadDirs(prevTileX, prevTileY)
+                    c.gx = cx + 0.5f
+                    c.gy = cy + 0.5f
+                    val dirs = validRoadDirs(cx, cy)
                     if (dirs.isNotEmpty()) {
                         val nonRev = dirs.filter { it.first != -c.dx || it.second != -c.dy }
                         val pick = if (nonRev.isNotEmpty()) nonRev[Random.nextInt(nonRev.size)] else dirs[0]
-                        c.dx = pick.first
-                        c.dy = pick.second
+                        c.dx = pick.first; c.dy = pick.second
                     }
                 } else {
                     val dirs = validRoadDirs(newX, newY)
@@ -209,10 +191,8 @@ class TrafficSim(private val city: CityModel) {
                         val nonRev = dirs.filter { it.first != -c.dx || it.second != -c.dy }
                         if (nonRev.isNotEmpty()) {
                             val pick = nonRev[Random.nextInt(nonRev.size)]
-                            c.dx = pick.first
-                            c.dy = pick.second
-                            c.gx = newX + 0.5f
-                            c.gy = newY + 0.5f
+                            c.dx = pick.first; c.dy = pick.second
+                            c.gx = newX + 0.5f; c.gy = newY + 0.5f
                         }
                     }
                 }
@@ -235,8 +215,7 @@ class TrafficSim(private val city: CityModel) {
                     val dirs = validRoadDirs(prevX, prevY)
                     if (dirs.isNotEmpty()) {
                         val pick = dirs[Random.nextInt(dirs.size)]
-                        p.dx = pick.first
-                        p.dy = pick.second
+                        p.dx = pick.first; p.dy = pick.second
                     }
                 }
             }

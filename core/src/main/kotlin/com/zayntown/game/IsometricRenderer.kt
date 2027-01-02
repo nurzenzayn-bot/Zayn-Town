@@ -6,7 +6,9 @@ import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
+import kotlin.math.sin
 
 class IsometricRenderer(private val city: CityModel) {
     companion object {
@@ -16,10 +18,9 @@ class IsometricRenderer(private val city: CityModel) {
 
     val textures = mutableMapOf<String, Texture>()
     private val pixelTex: Texture
-    private var waterAnimTime = 0f
-
-    // 0, 1, 2, 3 = 0°, 90°, 180°, 270° isometric rotation
+    private var animTime = 0f
     var rotation: Int = 0
+    var activeOverlay: MapOverlay = MapOverlay.NONE
 
     init {
         loadAllSprites()
@@ -43,26 +44,17 @@ class IsometricRenderer(private val city: CityModel) {
         for (i in 0..3) loadSprite("grass_$i")
         for (i in 0..2) loadSprite("water_$i")
         for (m in 0..15) loadSprite("road_$m")
-        loadSprite("bridge_ns")
-        loadSprite("bridge_ew")
-        loadSprite("rail_ns")
-        loadSprite("rail_ew")
-        loadSprite("crossing_ns")
-        loadSprite("crossing_ew")
-        loadSprite("krl_ns")
-        loadSprite("krl_ew")
-        loadSprite("car_blue")
-        loadSprite("car_red")
-        loadSprite("car_yellow")
-        loadSprite("car_white")
-        for (def in BuildingCatalog.all) {
-            loadSprite(def.spriteName)
-        }
+        loadSprite("bridge_ns"); loadSprite("bridge_ew")
+        loadSprite("rail_ns"); loadSprite("rail_ew")
+        loadSprite("crossing_ns"); loadSprite("crossing_ew")
+        loadSprite("krl_ns"); loadSprite("krl_ew")
+        loadSprite("car_blue"); loadSprite("car_red")
+        loadSprite("car_yellow"); loadSprite("car_white")
+        for (def in BuildingCatalog.all) loadSprite(def.spriteName)
     }
 
     fun getBuildingTexture(def: BuildingDef): Texture? = textures[def.spriteName]
 
-    // Transform logical (gx, gy) into view-rotated (vx, vy)
     fun toViewGrid(gx: Float, gy: Float): Pair<Float, Float> {
         val n = (city.size - 1).toFloat()
         return when (rotation and 3) {
@@ -73,7 +65,6 @@ class IsometricRenderer(private val city: CityModel) {
         }
     }
 
-    // Inverse transform view (vx, vy) -> logical (gx, gy)
     fun toLogicalGrid(vx: Int, vy: Int): Pair<Int, Int> {
         val n = city.size - 1
         return when (rotation and 3) {
@@ -84,17 +75,14 @@ class IsometricRenderer(private val city: CityModel) {
         }
     }
 
-    // View grid (vx, vy) -> World pixel (wx, wy) at TOP vertex of tile (Y-up!)
     fun viewToWorld(vx: Float, vy: Float): Pair<Float, Float> {
         val wx = (vx - vy) * (TILE_W * 0.5f)
         val wy = -(vx + vy) * (TILE_H * 0.5f)
         return wx to wy
     }
 
-    // Screen coordinates -> Logical tile (gx, gy)
     fun screenToTile(camera: OrthographicCamera, screenX: Float, screenY: Float): Pair<Int, Int> {
         val world = camera.unproject(Vector3(screenX, screenY, 0f))
-        // Inverse of wx = (vx - vy)*32, wy = -(vx + vy)*16
         val a = world.x / (TILE_W * 0.5f)
         val b = -world.y / (TILE_H * 0.5f)
         val vx = kotlin.math.floor((a + b) * 0.5f).toInt()
@@ -103,7 +91,6 @@ class IsometricRenderer(private val city: CityModel) {
     }
 
     private fun rotateMask(mask: Int): Int {
-        // Rotate 4-bit N(1), E(2), S(4), W(8) clockwise according to map rotation
         var m = mask
         repeat(rotation and 3) {
             var nm = 0
@@ -116,18 +103,57 @@ class IsometricRenderer(private val city: CityModel) {
         return m
     }
 
+    fun computeAmbientTint(settings: GameSettings): Color {
+        val t = when (settings.dayCycleMode) {
+            DayCycleMode.ALWAYS_DAY -> 0.25f
+            DayCycleMode.ALWAYS_NIGHT -> 0.88f
+            DayCycleMode.AUTO -> city.dayTime
+        }
+        return when {
+            t < 0.62f -> Color(1f, 1f, 1f, 1f) // Bright tropical daytime
+            t < 0.78f -> { // Golden sunset (Sore Nusantara)
+                val k = (t - 0.62f) / 0.16f
+                Color(MathUtils.lerp(1f, 1.0f, k), MathUtils.lerp(1f, 0.76f, k), MathUtils.lerp(1f, 0.58f, k), 1f)
+            }
+            t < 0.94f -> { // Cool night
+                Color(0.54f, 0.60f, 0.80f, 1f)
+            }
+            else -> { // Dawn
+                val k = (t - 0.94f) / 0.06f
+                Color(MathUtils.lerp(0.54f, 1f, k), MathUtils.lerp(0.60f, 1f, k), MathUtils.lerp(0.80f, 1f, k), 1f)
+            }
+        }
+    }
+
+    fun computeSkyColor(settings: GameSettings): Color {
+        val t = when (settings.dayCycleMode) {
+            DayCycleMode.ALWAYS_DAY -> 0.25f
+            DayCycleMode.ALWAYS_NIGHT -> 0.88f
+            DayCycleMode.AUTO -> city.dayTime
+        }
+        return when {
+            t < 0.62f -> Color(0.56f, 0.81f, 0.96f, 1f)
+            t < 0.78f -> Color(0.92f, 0.62f, 0.44f, 1f)
+            t < 0.94f -> Color(0.10f, 0.14f, 0.26f, 1f)
+            else -> Color(0.42f, 0.62f, 0.84f, 1f)
+        }
+    }
+
     fun render(
         batch: SpriteBatch,
         traffic: TrafficSim,
+        settings: GameSettings,
         dt: Float,
         hoverGx: Int,
         hoverGy: Int,
         previewBuilding: BuildingDef?
     ) {
-        waterAnimTime += dt * 2.2f
-        val waterFrame = waterAnimTime.toInt() % 3
+        animTime += dt
+        val waterFrame = (animTime * 2.2f).toInt() % 3
+        val ambient = computeAmbientTint(settings)
+        val isNight = ambient.r < 0.7f
 
-        // 1. Ground, water, roads, bridges, rails
+        // 1. Ground tiles, zones, overlays
         for (vy in 0 until city.size) {
             for (vx in 0 until city.size) {
                 val (gx, gy) = toLogicalGrid(vx, vy)
@@ -136,45 +162,72 @@ class IsometricRenderer(private val city: CityModel) {
                 val drawX = wx - TILE_W * 0.5f
                 val drawY = wy - TILE_H - 8f
 
+                // Compute tile color (ambient + optional overlay/zone tint)
+                val tileCol = Color(ambient)
+                if (activeOverlay != MapOverlay.NONE) {
+                    when (activeOverlay) {
+                        MapOverlay.POWER -> {
+                            val cov = city.isCoveredByService(gx, gy, ServiceKind.POWER)
+                            tileCol.mul(if (cov) Color(1f, 0.96f, 0.45f, 1f) else Color(0.65f, 0.52f, 0.52f, 1f))
+                        }
+                        MapOverlay.WATER -> {
+                            val cov = city.isCoveredByService(gx, gy, ServiceKind.WATER)
+                            tileCol.mul(if (cov) Color(0.48f, 0.92f, 1f, 1f) else Color(0.65f, 0.52f, 0.52f, 1f))
+                        }
+                        MapOverlay.SERVICES -> {
+                            val cov = city.hasAnyPublicServiceCoverage(gx, gy)
+                            tileCol.mul(if (cov) Color(0.55f, 1f, 0.62f, 1f) else Color(0.75f, 0.68f, 0.68f, 1f))
+                        }
+                        MapOverlay.TRAFFIC -> {
+                            if (tile == TileKind.ROAD || tile == TileKind.BRIDGE || tile == TileKind.CROSSING) {
+                                tileCol.mul(Color(1f, 0.75f, 0.35f, 1f))
+                            }
+                        }
+                        MapOverlay.NONE -> {}
+                    }
+                } else if (tile == TileKind.GRASS && city.zones[gx][gy] != ZoneKind.NONE) {
+                    when (city.zones[gx][gy]) {
+                        ZoneKind.RESIDENTIAL -> tileCol.mul(Color(0.52f, 1.0f, 0.56f, 1f))
+                        ZoneKind.COMMERCIAL -> tileCol.mul(Color(0.48f, 0.76f, 1.0f, 1f))
+                        ZoneKind.INDUSTRIAL -> tileCol.mul(Color(1.0f, 0.90f, 0.42f, 1f))
+                        ZoneKind.NONE -> {}
+                    }
+                }
+                batch.color = tileCol
+
                 when (tile) {
-                    TileKind.WATER -> {
-                        textures["water_$waterFrame"]?.let { batch.draw(it, drawX, drawY) }
-                    }
-                    TileKind.ROAD -> {
-                        val rm = rotateMask(city.roadMask(gx, gy))
-                        textures["road_$rm"]?.let { batch.draw(it, drawX, drawY) }
-                    }
+                    TileKind.WATER -> textures["water_$waterFrame"]?.let { batch.draw(it, drawX, drawY) }
+                    TileKind.ROAD -> textures["road_${rotateMask(city.roadMask(gx, gy))}"]?.let { batch.draw(it, drawX, drawY) }
                     TileKind.BRIDGE -> {
                         val vertical = city.isRoadConnectable(gx, gy - 1) || city.isRoadConnectable(gx, gy + 1)
                         val rotatedVert = if ((rotation and 1) == 1) !vertical else vertical
-                        val tex = textures[if (rotatedVert) "bridge_ns" else "bridge_ew"]
-                        tex?.let { batch.draw(it, drawX, drawY) }
+                        textures[if (rotatedVert) "bridge_ns" else "bridge_ew"]?.let { batch.draw(it, drawX, drawY) }
                     }
                     TileKind.RAIL -> {
                         val ew = city.isRailConnectable(gx - 1, gy) || city.isRailConnectable(gx + 1, gy)
                         val rotatedEw = if ((rotation and 1) == 1) !ew else ew
-                        val tex = textures[if (rotatedEw) "rail_ew" else "rail_ns"]
-                        tex?.let { batch.draw(it, drawX, drawY) }
+                        textures[if (rotatedEw) "rail_ew" else "rail_ns"]?.let { batch.draw(it, drawX, drawY) }
                     }
                     TileKind.CROSSING -> {
                         val ew = city.isRailConnectable(gx - 1, gy) || city.isRailConnectable(gx + 1, gy)
                         val rotatedEw = if ((rotation and 1) == 1) !ew else ew
-                        val tex = textures[if (rotatedEw) "crossing_ew" else "crossing_ns"]
-                        tex?.let { batch.draw(it, drawX, drawY) }
+                        textures[if (rotatedEw) "crossing_ew" else "crossing_ns"]?.let { batch.draw(it, drawX, drawY) }
                     }
-                    else -> {
-                        val gv = city.grassVariant[gx][gy]
-                        textures["grass_$gv"]?.let { batch.draw(it, drawX, drawY) }
-                    }
+                    else -> textures["grass_${city.grassVariant[gx][gy]}"]?.let { batch.draw(it, drawX, drawY) }
+                }
+
+                // Optional crisp pixel grid dot when Show Grid is enabled
+                if (settings.showGrid) {
+                    batch.color = Color(0f, 0f, 0f, 0.25f)
+                    batch.draw(pixelTex, wx - 1f, wy - 1f, 2f, 2f)
                 }
             }
         }
 
-        // 2. Depth-sorted entities: Buildings + KRL Train + Cars + Pedestrians
+        // 2. Depth-sorted entities
         data class DrawItem(val depth: Float, val draw: () -> Unit)
-        val items = ArrayList<DrawItem>(city.buildings.size + traffic.cars.size + traffic.pedestrians.size + 4)
+        val items = ArrayList<DrawItem>(city.buildings.size + traffic.cars.size + traffic.pedestrians.size + 8)
 
-        // Buildings
         for (b in city.buildings) {
             val def = BuildingCatalog.get(b.id) ?: continue
             val tex = textures[def.spriteName] ?: continue
@@ -184,18 +237,33 @@ class IsometricRenderer(private val city: CityModel) {
             val minVy = minOf(v0y, v1y)
             val maxVx = maxOf(v0x, v1x) + 1f
             val maxVy = maxOf(v0y, v1y) + 1f
-            val vfw = maxVx - minVx
-            val vfh = maxVy - minVy
+            val leftX = (minVx - (minVy + (maxVy - minVy))) * (TILE_W * 0.5f)
+            val bottomY = -((minVx + (maxVx - minVx)) + (minVy + (maxVy - minVy))) * (TILE_H * 0.5f)
+            val isBurning = city.activeFires.any { it.gx == b.gx && it.gy == b.gy }
 
-            val leftX = (minVx - (minVy + vfh)) * (TILE_W * 0.5f)
-            val bottomY = -((minVx + vfw) + (minVy + vfh)) * (TILE_H * 0.5f)
-            val depth = maxVx + maxVy
-            items.add(DrawItem(depth) {
+            items.add(DrawItem(maxVx + maxVy) {
+                batch.color = if (isBurning) Color(1f, 0.65f, 0.52f, 1f) else ambient
                 batch.draw(tex, leftX, bottomY)
+                // Warm night city glow
+                if (isNight && !isBurning) {
+                    batch.color = Color(1f, 0.86f, 0.35f, 0.72f)
+                    batch.draw(pixelTex, leftX + tex.width * 0.44f, bottomY + tex.height * 0.34f, 4f, 4f)
+                    batch.draw(pixelTex, leftX + tex.width * 0.54f, bottomY + tex.height * 0.30f, 4f, 4f)
+                }
+                // Animated pixel flames when on fire
+                if (isBurning) {
+                    val flicker = (sin(animTime * 16.0) * 3.0).toFloat()
+                    val fx = leftX + tex.width * 0.46f
+                    val fy = bottomY + tex.height * 0.45f
+                    batch.color = Color(1f, 0.32f, 0.08f, 0.95f)
+                    batch.draw(pixelTex, fx - 6f, fy, 12f, 14f + flicker)
+                    batch.color = Color(1f, 0.85f, 0.18f, 0.95f)
+                    batch.draw(pixelTex, fx - 3f, fy + 2f, 6f, 9f + flicker * 0.6f)
+                }
             })
         }
 
-        // KRL Commuter Line (3 linked cars!)
+        // KRL Commuter Line
         val trainTexName = if ((rotation and 1) == 1) "krl_ns" else "krl_ew"
         val trainTex = textures[trainTexName]
         if (trainTex != null) {
@@ -205,26 +273,26 @@ class IsometricRenderer(private val city: CityModel) {
                 val (vx, vy) = toViewGrid(tx, city.railRow.toFloat())
                 val (wx, wy) = viewToWorld(vx, vy)
                 items.add(DrawItem(vx + vy + 0.9f) {
+                    batch.color = ambient
                     batch.draw(trainTex, wx - trainTex.width * 0.5f, wy - TILE_H + 4f)
                 })
             }
         }
 
-        // Cars (Indonesian left-hand lane offset!)
+        // Cars (left-hand traffic)
         for (c in traffic.cars) {
-            val laneOff = 0.17f
-            // Left-hand traffic perpendicular vector: (+dy, -dx)
-            val lgx = c.gx + c.dy * laneOff
-            val lgy = c.gy - c.dx * laneOff
+            val lgx = c.gx + c.dy * 0.17f
+            val lgy = c.gy - c.dx * 0.17f
             val (vx, vy) = toViewGrid(lgx, lgy)
             val (wx, wy) = viewToWorld(vx, vy)
             val tex = textures[c.spriteName] ?: continue
             items.add(DrawItem(vx + vy + 0.5f) {
+                batch.color = ambient
                 batch.draw(tex, wx - tex.width * 0.5f, wy - tex.height * 0.4f)
             })
         }
 
-        // Pedestrians strictly on sidewalks
+        // Pedestrians on sidewalks
         for (p in traffic.pedestrians) {
             val pgx = p.gx + p.dy * p.side
             val pgy = p.gy - p.dx * p.side
@@ -235,12 +303,12 @@ class IsometricRenderer(private val city: CityModel) {
                 batch.draw(pixelTex, wx - 2f, wy - 1f, 4f, 6f)
                 batch.color = p.color
                 batch.draw(pixelTex, wx - 1.5f, wy, 3f, 4f)
-                batch.color = Color.WHITE
             })
         }
 
         items.sortBy { it.depth }
         for (item in items) item.draw()
+        batch.color = Color.WHITE
 
         // 3. Placement Ghost Preview
         if (previewBuilding != null && city.inBounds(hoverGx, hoverGy)) {
@@ -260,6 +328,44 @@ class IsometricRenderer(private val city: CityModel) {
                 batch.color = Color.WHITE
             }
         }
+    }
+
+    // Screen-space live pixel minimap (TheoTown style)
+    fun renderMinimap(uiBatch: SpriteBatch, screenW: Float, screenH: Float, density: Float) {
+        val cell = (2.8f * density).coerceIn(2f, 6f)
+        val mapPx = city.size * cell
+        val pad = 10f * density
+        val ox = pad
+        val oy = screenH - mapPx - 64f * density
+
+        // Frame border
+        uiBatch.color = Color(0.22f, 0.15f, 0.10f, 0.92f)
+        uiBatch.draw(pixelTex, ox - 3f, oy - 3f, mapPx + 6f, mapPx + 6f)
+
+        for (x in 0 until city.size) {
+            for (y in 0 until city.size) {
+                val col = when (city.tiles[x][y]) {
+                    TileKind.WATER -> Color(0.22f, 0.62f, 0.88f, 1f)
+                    TileKind.ROAD, TileKind.BRIDGE -> Color(0.28f, 0.30f, 0.34f, 1f)
+                    TileKind.RAIL, TileKind.CROSSING -> Color(0.56f, 0.42f, 0.30f, 1f)
+                    TileKind.BUILDING -> Color(0.84f, 0.44f, 0.28f, 1f)
+                    TileKind.GRASS -> when (city.zones[x][y]) {
+                        ZoneKind.RESIDENTIAL -> Color(0.32f, 0.82f, 0.38f, 1f)
+                        ZoneKind.COMMERCIAL -> Color(0.28f, 0.56f, 0.92f, 1f)
+                        ZoneKind.INDUSTRIAL -> Color(0.92f, 0.78f, 0.24f, 1f)
+                        ZoneKind.NONE -> Color(0.46f, 0.70f, 0.30f, 1f)
+                    }
+                }
+                uiBatch.color = col
+                uiBatch.draw(pixelTex, ox + x * cell, oy + (city.size - 1 - y) * cell, cell, cell)
+            }
+        }
+        // Active fires blink red on minimap
+        for (f in city.activeFires) {
+            uiBatch.color = Color.RED
+            uiBatch.draw(pixelTex, ox + f.gx * cell - 1f, oy + (city.size - 1 - f.gy) * cell - 1f, cell + 2f, cell + 2f)
+        }
+        uiBatch.color = Color.WHITE
     }
 
     fun dispose() {
