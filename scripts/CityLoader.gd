@@ -439,16 +439,16 @@ func _build_mobile_hud() -> void:
 	build_vbox.add_theme_constant_override("separation", 6)
 	_sub_build_panel.add_child(build_vbox)
 
-	# Baris Tab Kategori
+	# Baris Tab Kategori (Lebih lega & rapi)
 	var cat_hbox := HBoxContainer.new()
-	cat_hbox.add_theme_constant_override("separation", 6)
+	cat_hbox.add_theme_constant_override("separation", 8)
 	build_vbox.add_child(cat_hbox)
 
 	_cat_buttons.clear()
 	for cat_def in CATEGORIES:
 		var cb := Button.new()
 		cb.text = cat_def["label"]
-		cb.custom_minimum_size = Vector2(78, 32)
+		cb.custom_minimum_size = Vector2(96, 38)
 		var cid: String = cat_def["id"]
 		cb.pressed.connect(func(): _set_category(cid))
 		cat_hbox.add_child(cb)
@@ -460,39 +460,39 @@ func _build_mobile_hud() -> void:
 
 	_btn_rot_bld = Button.new()
 	_btn_rot_bld.text = "Putar Gedung: 0°"
-	_btn_rot_bld.custom_minimum_size = Vector2(146, 32)
-	_style_button(_btn_rot_bld, true, Color("#f59e0b"), 13)
+	_btn_rot_bld.custom_minimum_size = Vector2(168, 38)
+	_style_button(_btn_rot_bld, true, Color("#f59e0b"), 14)
 	_btn_rot_bld.pressed.connect(_cycle_build_rotation)
 	cat_hbox.add_child(_btn_rot_bld)
 
-	# Baris Palet Bangunan dengan thumbnail 3D mini + tombol geser cepat ◄ / ►
+	# Baris Palet Bangunan (Pas 6 kartu lega per layar + tombol geser cepat ◄ / ►)
 	var pal_row := HBoxContainer.new()
-	pal_row.add_theme_constant_override("separation", 6)
+	pal_row.add_theme_constant_override("separation", 8)
 	build_vbox.add_child(pal_row)
 
 	var btn_left := Button.new()
 	btn_left.text = "◀"
-	btn_left.custom_minimum_size = Vector2(38, 62)
-	_style_button(btn_left, true, Color("#f59e0b"), 16)
-	btn_left.pressed.connect(func(): _pal_scroll.scroll_horizontal = maxi(0, _pal_scroll.scroll_horizontal - 280))
+	btn_left.custom_minimum_size = Vector2(44, 80)
+	_style_button(btn_left, true, Color("#f59e0b"), 18)
+	btn_left.pressed.connect(func(): _pal_scroll.scroll_horizontal = maxi(0, _pal_scroll.scroll_horizontal - 420))
 	pal_row.add_child(btn_left)
 
 	_pal_scroll = ScrollContainer.new()
 	_pal_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pal_scroll.custom_minimum_size = Vector2(0, 66)
+	_pal_scroll.custom_minimum_size = Vector2(0, 84)
 	_pal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_pal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	pal_row.add_child(_pal_scroll)
 
 	_pal_hbox = HBoxContainer.new()
-	_pal_hbox.add_theme_constant_override("separation", 8)
+	_pal_hbox.add_theme_constant_override("separation", 10)
 	_pal_scroll.add_child(_pal_hbox)
 
 	var btn_right := Button.new()
 	btn_right.text = "▶"
-	btn_right.custom_minimum_size = Vector2(38, 62)
-	_style_button(btn_right, true, Color("#f59e0b"), 16)
-	btn_right.pressed.connect(func(): _pal_scroll.scroll_horizontal += 280)
+	btn_right.custom_minimum_size = Vector2(44, 80)
+	_style_button(btn_right, true, Color("#f59e0b"), 18)
+	btn_right.pressed.connect(func(): _pal_scroll.scroll_horizontal += 420)
 	pal_row.add_child(btn_right)
 
 	# Sub-drawer Jalan & Alam
@@ -521,14 +521,19 @@ func _build_mobile_hud() -> void:
 		road_hbox.add_child(rb)
 		_road_brush_buttons[bid] = rb
 
-	# Main 1-Line Bottom Dock (Kartun Nusantara Ceria)
+	# Main 1-Line Bottom Dock (Kartun Nusantara Rapi & Nyaman Disentuh)
 	var dock_panel := PanelContainer.new()
 	dock_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	dock_panel.add_theme_stylebox_override("panel", _make_pill_style(Color("#fff9ee"), 22, Color("#5a3b24"), 3))
+	var dock_style := _make_pill_style(Color("#fff9ee"), 24, Color("#5a3b24"), 3)
+	dock_style.content_margin_left = 14
+	dock_style.content_margin_right = 14
+	dock_style.content_margin_top = 8
+	dock_style.content_margin_bottom = 8
+	dock_panel.add_theme_stylebox_override("panel", dock_style)
 	main_vbox.add_child(dock_panel)
 
 	var dock_hbox := HBoxContainer.new()
-	dock_hbox.add_theme_constant_override("separation", 8)
+	dock_hbox.add_theme_constant_override("separation", 10)
 	dock_panel.add_child(dock_hbox)
 
 	_dock_buttons.clear()
@@ -545,7 +550,9 @@ func _build_mobile_hud() -> void:
 		if DOCK_ICONS.has(tid):
 			tb.icon = _load_tex(str(DOCK_ICONS[tid]))
 			tb.expand_icon = true
-		tb.custom_minimum_size = Vector2(110, 44)
+			tb.add_theme_constant_override("icon_max_width", 26)
+			tb.add_theme_constant_override("h_separation", 8)
+		tb.custom_minimum_size = Vector2(126, 50)
 		tb.pressed.connect(func(): _set_active_tool(tid))
 		dock_hbox.add_child(tb)
 		_dock_buttons[tid] = tb
@@ -751,12 +758,16 @@ func _build_mobile_hud() -> void:
 func _set_category(cat_id: String) -> void:
 	_active_category = cat_id
 	for cid in _cat_buttons.keys():
-		_style_button(_cat_buttons[cid], cid == cat_id, Color("#16a34a"), 13)
+		_style_button(_cat_buttons[cid], cid == cat_id, Color("#16a34a"), 14)
 	_rebuild_palette_buttons()
 
 func _rebuild_palette_buttons() -> void:
 	for c in _pal_hbox.get_children():
 		c.queue_free()
+	# Hitung lebar kartu dinamis agar pas tampil 6 kartu lega per layar
+	var vp_w := get_viewport().get_visible_rect().size.x
+	var avail_w := maxf(1080.0, vp_w - 172.0)
+	var card_w := clampf((avail_w - 50.0) / 6.0, 196.0, 250.0)
 	var first_visible := -1
 	var selected_still_visible := false
 	for i in range(CATALOG.size()):
@@ -775,20 +786,25 @@ func _rebuild_palette_buttons() -> void:
 			b.icon = thumb
 			b.expand_icon = true
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.add_theme_constant_override("icon_max_width", 56)
+			b.add_theme_constant_override("h_separation", 10)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(154, 60)
+		b.custom_minimum_size = Vector2(card_w, 78)
 		var idx := i
 		var is_sel := (idx == _selected_catalog_idx)
 		var card_bg := Color("#fde047") if is_sel else Color("#fffdf7")
 		var card_border := Color("#ea580c") if is_sel else Color("#855834")
-		b.add_theme_stylebox_override("normal", _make_pill_style(card_bg, 14, card_border, 3 if is_sel else 2))
-		b.add_theme_stylebox_override("hover", _make_pill_style(card_bg.lightened(0.06), 14, card_border, 3))
-		b.add_theme_stylebox_override("pressed", _make_pill_style(card_bg.darkened(0.08), 14, card_border, 2))
+		var sb_n := _make_pill_style(card_bg, 16, card_border, 3 if is_sel else 2)
+		sb_n.content_margin_left = 10
+		sb_n.content_margin_right = 10
+		b.add_theme_stylebox_override("normal", sb_n)
+		b.add_theme_stylebox_override("hover", _make_pill_style(card_bg.lightened(0.06), 16, card_border, 3))
+		b.add_theme_stylebox_override("pressed", _make_pill_style(card_bg.darkened(0.08), 16, card_border, 2))
 		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		b.add_theme_color_override("font_color", Color("#4a2e19"))
 		b.add_theme_color_override("font_hover_color", Color("#2d190b"))
 		b.add_theme_color_override("font_pressed_color", Color("#2d190b"))
-		b.add_theme_font_size_override("font_size", 12)
+		b.add_theme_font_size_override("font_size", 14)
 		b.pressed.connect(func(): _select_catalog_item(idx))
 		_pal_hbox.add_child(b)
 	if not selected_still_visible and first_visible != -1:
@@ -808,9 +824,9 @@ func _set_active_tool(tool_id: String) -> void:
 		var is_sel: bool = (tid == tool_id)
 		var btn: Button = _dock_buttons[tid]
 		var col := base_col if is_sel else base_col.lerp(Color("#fff4de"), 0.55)
-		_style_button(btn, is_sel, base_col, 14)
+		_style_button(btn, is_sel, base_col, 15)
 		if not is_sel:
-			btn.add_theme_stylebox_override("normal", _make_pill_style(col, 14, Color("#6b4423"), 2))
+			btn.add_theme_stylebox_override("normal", _make_pill_style(col, 15, Color("#6b4423"), 2))
 
 func _select_catalog_item(idx: int) -> void:
 	_selected_catalog_idx = idx
@@ -1052,8 +1068,8 @@ func _try_erase_at(gx: int, gy: int) -> void:
 		_recalc_stats()
 		_rebuild_world_meshes(false)
 		if _sfx != null:
-			_sfx.play_sfx("erase")
-		_show_toast("%s dihapus" % bname)
+		_sfx.play_sfx("erase")
+	_show_toast("%s dihapus" % bname)
 		return
 
 	var removed := false
@@ -1178,7 +1194,7 @@ func _update_hud_stats() -> void:
 	if _lbl_water != null:
 		_lbl_water.text = "%s%d" % ["+" if wt >= 0 else "", wt]
 		_lbl_water.add_theme_color_override("font_color", Color("#dc2626") if wt < 0 else Color("#0369a1"))
-	if _btn_freebuild != null:
+		if _btn_freebuild != null:
 		_btn_freebuild.text = "Mode: Gratis" if free_build else "Mode: Ekonomi"
 	if _btn_mapsize != null:
 		_btn_mapsize.text = "Peta: %dx%d (+Perbesar)" % [_grid_size, _grid_size]
