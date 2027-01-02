@@ -18,13 +18,13 @@ import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.Scaling
 import com.badlogic.gdx.utils.viewport.ScreenViewport
 
-enum class ToolMode(val label: String) {
-    BUILD("Bangun"),
-    ZONE("Zona RCI"),
-    ROAD("Jalan"),
-    RAIL("Rel KRL"),
-    INFO("Info"),
-    ERASE("Hapus")
+enum class ToolMode(val label: String, val iconName: String, val btnBase: String) {
+    BUILD("Bangun", "ico_build", "btn_green"),
+    ZONE("Zona", "ico_zone", "btn_teal"),
+    ROAD("Jalan", "ico_road", "btn_blue"),
+    RAIL("Rel", "ico_rail", "btn_brown"),
+    INFO("Info", "ico_info", "btn_yellow"),
+    ERASE("Hapus", "ico_erase", "btn_red")
 }
 
 enum class SettingsTab(val label: String) {
@@ -52,20 +52,34 @@ class HudOverlay(
     var activeCategory: BuildingCategory = BuildingCategory.SEMUA
     var selectedBuilding: BuildingDef = BuildingCatalog.all.first()
     var selectedZone: ZoneKind = ZoneKind.RESIDENTIAL
-    var simSpeed: Int = 1 // 0=Pause, 1=1x, 2=2x, 4=4x
+    var simSpeed: Int = 1
 
     private var activeSettingsTab = SettingsTab.GRAPHICS
+    private val uiTextures = mutableMapOf<String, Texture>()
     private val generatedTextures = mutableListOf<Texture>()
+
     private lateinit var fontNormal: BitmapFont
     private lateinit var fontSmall: BitmapFont
+    private lateinit var fontBtnWhite: BitmapFont
     private lateinit var fontTitle: BitmapFont
+    private lateinit var fontCaption: BitmapFont
 
-    private lateinit var statusLabel: Label
+    private lateinit var cityLineLabel: Label
+    private lateinit var popLabel: Label
+    private lateinit var happyLabel: Label
+    private lateinit var coinLabel: Label
+    private lateinit var powerLabel: Label
+    private lateinit var waterLabel: Label
     private lateinit var fpsLabel: Label
     private lateinit var bannerLabel: Label
-    private lateinit var rciLabel: Label
+    private lateinit var overlayCaption: Label
+
+    private lateinit var rciBarBox: Table
+    private lateinit var rBarImg: Image
+    private lateinit var cBarImg: Image
+    private lateinit var iBarImg: Image
     private lateinit var speedBtn: TextButton
-    private lateinit var overlayBtn: TextButton
+
     private lateinit var cardRow: Table
     private lateinit var categoryRow: Table
     private lateinit var zoneRow: Table
@@ -83,28 +97,99 @@ class HudOverlay(
     private var density = 1.5f
 
     init {
+        loadUiAssets()
         buildEntireUi()
+    }
+
+    private fun loadUiAssets() {
+        val names = listOf(
+            "panel_cream", "panel_dark", "badge_brown", "badge_dark",
+            "card_light", "card_light_sel", "card_dark", "card_dark_sel",
+            "tab_idle_light", "tab_idle_dark", "tab_active",
+            "btn_green", "btn_green_sel", "btn_teal", "btn_teal_sel",
+            "btn_blue", "btn_blue_sel", "btn_brown", "btn_brown_sel",
+            "btn_yellow", "btn_yellow_sel", "btn_red", "btn_red_sel",
+            "btn_orange", "btn_orange_sel", "btn_slate", "btn_slate_sel",
+            "circle_orange", "circle_blue", "circle_green", "circle_red", "circle_slate",
+            "ico_train", "ico_people", "ico_happy", "ico_coin", "ico_power", "ico_water",
+            "ico_build", "ico_zone", "ico_road", "ico_rail", "ico_info", "ico_erase",
+            "ico_view", "ico_rotate", "ico_tax", "ico_fire", "ico_settings"
+        )
+        for (name in names) {
+            val file = Gdx.files.internal("ui/$name.png")
+            if (file.exists()) {
+                val tex = Texture(file)
+                val filter = if (name.startsWith("ico_")) Texture.TextureFilter.Nearest else Texture.TextureFilter.Linear
+                tex.setFilter(filter, filter)
+                uiTextures[name] = tex
+            }
+        }
+    }
+
+    private fun patch(name: String, inset: Int = 14): NinePatchDrawable {
+        val tex = uiTextures[name]
+        if (tex != null) {
+            return NinePatchDrawable(NinePatch(tex, inset, inset, inset, inset))
+        }
+        return makeSolidNinePatch(Color.GRAY)
+    }
+
+    private fun texDrawable(name: String): TextureRegionDrawable {
+        val tex = uiTextures[name]
+        return if (tex != null) TextureRegionDrawable(TextureRegion(tex)) else makeSolidDrawable(Color.WHITE)
+    }
+
+    private fun makeIcon(name: String, sizeDp: Float): Image {
+        val img = Image(texDrawable(name))
+        img.setScaling(Scaling.fit)
+        img.setSize(sizeDp * density, sizeDp * density)
+        return img
     }
 
     fun rebuildThemeAndScale() {
         stage.clear()
-        disposeUiResources()
+        disposeDynamicUi()
         buildEntireUi()
     }
 
-    private fun disposeUiResources() {
+    private fun disposeDynamicUi() {
         if (::fontNormal.isInitialized) fontNormal.dispose()
         if (::fontSmall.isInitialized) fontSmall.dispose()
+        if (::fontBtnWhite.isInitialized) fontBtnWhite.dispose()
         if (::fontTitle.isInitialized) fontTitle.dispose()
+        if (::fontCaption.isInitialized) fontCaption.dispose()
         generatedTextures.forEach { it.dispose() }
         generatedTextures.clear()
     }
 
+    private fun makeSolidDrawable(col: Color): TextureRegionDrawable {
+        val pm = Pixmap(4, 4, Pixmap.Format.RGBA8888)
+        pm.setColor(col)
+        pm.fill()
+        val tex = Texture(pm)
+        tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+        pm.dispose()
+        generatedTextures.add(tex)
+        return TextureRegionDrawable(TextureRegion(tex))
+    }
+
+    private fun makeSolidNinePatch(col: Color): NinePatchDrawable {
+        val pm = Pixmap(8, 8, Pixmap.Format.RGBA8888)
+        pm.setColor(col)
+        pm.fill()
+        val tex = Texture(pm)
+        pm.dispose()
+        generatedTextures.add(tex)
+        return NinePatchDrawable(NinePatch(tex, 2, 2, 2, 2))
+    }
+
     private fun buildEntireUi() {
-        density = (Gdx.graphics.density * settings.uiScale.factor).coerceIn(1.0f, 3.4f)
+        val rawDensity = (Gdx.graphics.height / 420f).coerceIn(1.0f, 3.0f)
+        density = (rawDensity * settings.uiScale.factor).coerceIn(0.95f, 3.0f)
+
         val gen = FreeTypeFontGenerator(Gdx.files.internal("fonts/LiberationSans-Bold.ttf"))
-        val textMain = if (settings.darkMode) Color(0.94f, 0.95f, 0.97f, 1f) else Color(0.24f, 0.16f, 0.10f, 1f)
-        val textSub = if (settings.darkMode) Color(0.76f, 0.80f, 0.86f, 1f) else Color(0.36f, 0.25f, 0.16f, 1f)
+        val textMain = if (settings.darkMode) Color(0.95f, 0.96f, 0.98f, 1f) else Color(0.24f, 0.16f, 0.10f, 1f)
+        val textSub = if (settings.darkMode) Color(0.78f, 0.84f, 0.92f, 1f) else Color(0.32f, 0.22f, 0.14f, 1f)
 
         fun makeFont(sp: Int, color: Color, border: Float = 0f): BitmapFont {
             val p = FreeTypeFontGenerator.FreeTypeFontParameter()
@@ -112,95 +197,129 @@ class HudOverlay(
             p.color = color
             if (border > 0f) {
                 p.borderWidth = border
-                p.borderColor = Color(0.14f, 0.10f, 0.08f, 1f)
+                p.borderColor = Color(0.14f, 0.09f, 0.06f, 1f)
             }
             return gen.generateFont(p)
         }
-        fontTitle = makeFont(13, Color(0.99f, 0.96f, 0.88f, 1f), 2f)
-        fontNormal = makeFont(12, textMain)
-        fontSmall = makeFont(10, textSub)
+        fontTitle = makeFont(11, Color(0.99f, 0.97f, 0.90f, 1f), 1.6f)
+        fontBtnWhite = makeFont(10, Color.WHITE, 1.5f)
+        fontCaption = makeFont(8, Color.WHITE, 1.6f)
+        fontNormal = makeFont(10, textMain)
+        fontSmall = makeFont(9, textSub)
         gen.dispose()
 
-        val panelFill = if (settings.darkMode) Color(0.13f, 0.16f, 0.22f, 0.95f) else Color(0.98f, 0.95f, 0.88f, 0.96f)
-        val panelBorder = if (settings.darkMode) Color(0.34f, 0.42f, 0.56f, 1f) else Color(0.34f, 0.22f, 0.13f, 1f)
-        val mainPanelBg = makeBoxDrawable(panelFill, panelBorder, 3)
-        val badgeBg = makeBoxDrawable(
-            if (settings.darkMode) Color(0.22f, 0.34f, 0.54f, 1f) else Color(0.45f, 0.26f, 0.14f, 1f),
-            panelBorder,
-            2
-        )
-        val orangeBtn = makeBoxDrawable(Color(0.92f, 0.54f, 0.16f, 1f), Color(0.28f, 0.16f, 0.08f, 1f), 2)
-        val greenBtn = makeBoxDrawable(Color(0.22f, 0.66f, 0.34f, 1f), Color(0.14f, 0.32f, 0.16f, 1f), 2)
-        val blueBtn = makeBoxDrawable(Color(0.24f, 0.52f, 0.84f, 1f), Color(0.14f, 0.26f, 0.44f, 1f), 2)
-        val redBtn = makeBoxDrawable(Color(0.84f, 0.28f, 0.24f, 1f), Color(0.38f, 0.12f, 0.10f, 1f), 2)
+        val mainPanelBg = patch(if (settings.darkMode) "panel_dark" else "panel_cream")
+        val badgeBg = patch(if (settings.darkMode) "badge_dark" else "badge_brown", 10)
+        val greenBtn = patch("btn_green")
+        val orangeBtn = patch("btn_orange")
+        val blueBtn = patch("btn_blue")
+        val redBtn = patch("btn_red")
+        val slateBtn = patch("btn_slate")
 
         val root = Table()
         root.setFillParent(true)
-        root.pad(8f * density)
+        root.pad(8f * density, 22f * density, 8f * density, 22f * density)
 
-        // TOP BAR
+        // ==================== TOP BAR ====================
         val topBar = Table()
+
+        // Top-Left Rounded Status Pill (2 clean rows with crisp pixel icons)
         val leftStatus = Table()
         leftStatus.background = mainPanelBg
         leftStatus.pad(5f * density, 10f * density, 5f * density, 10f * density)
 
         val titleBadge = Table()
         titleBadge.background = badgeBg
-        titleBadge.pad(2f * density, 6f * density, 2f * density, 6f * density)
+        titleBadge.pad(1f * density, 6f * density, 1f * density, 6f * density)
         titleBadge.add(Label("ZAYN TOWN", Label.LabelStyle(fontTitle, Color.WHITE)))
 
-        statusLabel = Label("", Label.LabelStyle(fontNormal, textMain))
-        rciLabel = Label("", Label.LabelStyle(fontSmall, textMain))
-        rciLabel.isVisible = settings.showRciGraph
+        cityLineLabel = Label("", Label.LabelStyle(fontNormal, textMain))
 
-        speedBtn = makeActionButton(speedLabelText(), blueBtn, Color.WHITE) {
+        val row1 = Table()
+        row1.add(titleBadge).padRight(6f * density)
+        row1.add(makeIcon("ico_train", 14f)).size(14f * density).padRight(4f * density)
+        row1.add(cityLineLabel).left()
+
+        popLabel = Label("0", Label.LabelStyle(fontSmall, textSub))
+        happyLabel = Label("80%", Label.LabelStyle(fontSmall, textSub))
+        coinLabel = Label("Gratis", Label.LabelStyle(fontSmall, Color(0.80f, 0.50f, 0.06f, 1f)))
+        powerLabel = Label("+0", Label.LabelStyle(fontSmall, textSub))
+        waterLabel = Label("+0", Label.LabelStyle(fontSmall, textSub))
+
+        val row2 = Table()
+        row2.add(makeIcon("ico_people", 13f)).size(13f * density).padRight(2f * density)
+        row2.add(popLabel).padRight(8f * density)
+        row2.add(makeIcon("ico_happy", 13f)).size(13f * density).padRight(2f * density)
+        row2.add(happyLabel).padRight(8f * density)
+        row2.add(makeIcon("ico_coin", 13f)).size(13f * density).padRight(2f * density)
+        row2.add(coinLabel).padRight(8f * density)
+        row2.add(makeIcon("ico_power", 13f)).size(13f * density).padRight(2f * density)
+        row2.add(powerLabel).padRight(8f * density)
+        row2.add(makeIcon("ico_water", 13f)).size(13f * density).padRight(2f * density)
+        row2.add(waterLabel)
+
+        val statusStack = Table()
+        statusStack.add(row1).left().row()
+        statusStack.add(row2).left().padTop(2f * density)
+
+        // Visual TheoTown RCI vertical mini-bars
+        rciBarBox = Table()
+        rciBarBox.background = makeSolidNinePatch(Color(0.16f, 0.14f, 0.12f, 0.85f))
+        rciBarBox.pad(3f * density)
+        rBarImg = Image(makeSolidDrawable(Color(0.28f, 0.86f, 0.36f, 1f)))
+        cBarImg = Image(makeSolidDrawable(Color(0.26f, 0.62f, 0.96f, 1f)))
+        iBarImg = Image(makeSolidDrawable(Color(0.96f, 0.82f, 0.22f, 1f)))
+        rciBarBox.add(rBarImg).width(6f * density).height(18f * density).bottom().padRight(2f * density)
+        rciBarBox.add(cBarImg).width(6f * density).height(14f * density).bottom().padRight(2f * density)
+        rciBarBox.add(iBarImg).width(6f * density).height(12f * density).bottom()
+        rciBarBox.isVisible = settings.showRciGraph
+
+        speedBtn = makeWhiteButton(speedLabelText(), blueBtn) {
             simSpeed = when (simSpeed) {
-                0 -> 1
-                1 -> 2
-                2 -> 4
-                else -> 0
+                0 -> 1; 1 -> 2; 2 -> 4; else -> 0
             }
             speedBtn.setText(speedLabelText())
             showBanner(if (simSpeed == 0) "Simulasi Dijeda" else "Kecepatan ${simSpeed}x")
         }
 
-        leftStatus.add(titleBadge).padRight(6f * density)
-        leftStatus.add(statusLabel).padRight(8f * density)
-        leftStatus.add(rciLabel).padRight(8f * density)
-        leftStatus.add(speedBtn).height(26f * density)
+        leftStatus.add(statusStack).left().padRight(8f * density)
+        leftStatus.add(rciBarBox).height(26f * density).padRight(6f * density)
+        leftStatus.add(speedBtn).width(36f * density).height(28f * density)
 
+        // Top-Right Circular Glossy Action Buttons
         val rightBtns = Table()
-        overlayBtn = makeActionButton("View: ${renderer.activeOverlay.label}", blueBtn, Color.WHITE) {
+        overlayCaption = Label("View", Label.LabelStyle(fontCaption, Color.WHITE))
+        rightBtns.add(makeCircleAction("circle_blue", "ico_view", overlayCaption) {
             val all = MapOverlay.values()
             renderer.activeOverlay = all[(renderer.activeOverlay.ordinal + 1) % all.size]
-            overlayBtn.setText("View: ${renderer.activeOverlay.label}")
+            overlayCaption.setText(if (renderer.activeOverlay == MapOverlay.NONE) "View" else renderer.activeOverlay.label)
             showBanner("Mode Peta: ${renderer.activeOverlay.label}")
-        }
-        val btnRotate = makeActionButton("Putar 90°", orangeBtn, Color.WHITE) { onRotateMap() }
-        val btnBudget = makeActionButton("Pajak", greenBtn, Color.WHITE) {
+        }).padRight(5f * density)
+
+        rightBtns.add(makeCircleAction("circle_orange", "ico_rotate", Label("Putar", Label.LabelStyle(fontCaption, Color.WHITE))) {
+            onRotateMap()
+        }).padRight(5f * density)
+
+        rightBtns.add(makeCircleAction("circle_green", "ico_tax", Label("Pajak", Label.LabelStyle(fontCaption, Color.WHITE))) {
             toggleModal(budgetModal)
-            refreshBudgetModal(mainPanelBg, greenBtn, orangeBtn, textMain)
-        }
-        val btnDisaster = makeActionButton("Darurat", redBtn, Color.WHITE) {
+            refreshBudgetModal(greenBtn, orangeBtn, textMain)
+        }).padRight(5f * density)
+
+        rightBtns.add(makeCircleAction("circle_red", "ico_fire", Label("Darurat", Label.LabelStyle(fontCaption, Color.WHITE))) {
             toggleModal(disasterModal)
-        }
-        val btnSettings = makeActionButton("Setting", badgeBg, Color.WHITE) {
+        }).padRight(5f * density)
+
+        rightBtns.add(makeCircleAction("circle_slate", "ico_settings", Label("Setting", Label.LabelStyle(fontCaption, Color.WHITE))) {
             toggleModal(settingsModal)
             refreshSettingsBody(textMain, greenBtn, orangeBtn, blueBtn, redBtn)
-        }
-
-        rightBtns.add(overlayBtn).height(32f * density).padRight(4f * density)
-        rightBtns.add(btnRotate).height(32f * density).padRight(4f * density)
-        rightBtns.add(btnBudget).height(32f * density).padRight(4f * density)
-        rightBtns.add(btnDisaster).height(32f * density).padRight(4f * density)
-        rightBtns.add(btnSettings).height(32f * density)
+        })
 
         topBar.add(leftStatus).left().expandX()
-        topBar.add(rightBtns).right()
+        topBar.add(rightBtns).right().top()
 
-        // FPS + BANNER ROW
+        // ==================== FPS + BANNER ====================
         val midInfo = Table()
-        fpsLabel = Label("", Label.LabelStyle(fontSmall, Color(1f, 0.94f, 0.4f, 1f)))
+        fpsLabel = Label("", Label.LabelStyle(fontTitle, Color(1f, 0.94f, 0.4f, 1f)))
         fpsLabel.isVisible = settings.showFps
         bannerLabel = Label("", Label.LabelStyle(fontTitle, Color.WHITE))
         bannerLabel.setAlignment(Align.center)
@@ -208,52 +327,54 @@ class HudOverlay(
         midInfo.add(fpsLabel).left().padRight(10f * density)
         midInfo.add(bannerLabel).expandX().center()
 
-        // MODALS (Budget, Settings, Disasters)
-        budgetModal = Table()
-        budgetModal.background = mainPanelBg
-        budgetModal.pad(12f * density)
-        budgetModal.isVisible = false
+        // ==================== MODALS ====================
+        budgetModal = Table().apply {
+            background = mainPanelBg
+            pad(12f * density)
+            isVisible = false
+        }
         budgetBody = Table()
         budgetModal.add(budgetBody)
 
-        settingsModal = Table()
-        settingsModal.background = mainPanelBg
-        settingsModal.pad(12f * density)
-        settingsModal.isVisible = false
+        settingsModal = Table().apply {
+            background = mainPanelBg
+            pad(12f * density)
+            isVisible = false
+        }
         val tabRow = Table()
         for (tab in SettingsTab.values()) {
-            val tb = makeActionButton(tab.label, blueBtn, Color.WHITE) {
+            val tb = makeWhiteButton(tab.label, blueBtn) {
                 activeSettingsTab = tab
                 refreshSettingsBody(textMain, greenBtn, orangeBtn, blueBtn, redBtn)
             }
-            tabRow.add(tb).height(28f * density).padRight(4f * density)
+            tabRow.add(tb).height(26f * density).padRight(4f * density)
         }
-        val closeSetBtn = makeActionButton("X", redBtn, Color.WHITE) { settingsModal.isVisible = false }
-        tabRow.add(closeSetBtn).width(32f * density).height(28f * density)
+        tabRow.add(makeWhiteButton("X", redBtn) { settingsModal.isVisible = false }).width(28f * density).height(26f * density)
         settingsBody = Table()
         settingsModal.add(tabRow).padBottom(8f * density).row()
-        settingsModal.add(settingsBody).width(330f * density)
+        settingsModal.add(settingsBody).width(310f * density)
 
-        disasterModal = Table()
-        disasterModal.background = mainPanelBg
-        disasterModal.pad(12f * density)
-        disasterModal.isVisible = false
+        disasterModal = Table().apply {
+            background = mainPanelBg
+            pad(12f * density)
+            isVisible = false
+        }
         disasterModal.add(Label("BENCANA & DARURAT", Label.LabelStyle(fontNormal, textMain))).padBottom(8f * density).row()
-        disasterModal.add(makeActionButton("Picu Kebakaran (Tes Damkar)", redBtn, Color.WHITE) {
+        disasterModal.add(makeWhiteButton("Picu Kebakaran (Tes Damkar)", redBtn) {
             onTriggerFire()
             disasterModal.isVisible = false
-        }).width(210f * density).height(34f * density).padBottom(6f * density).row()
-        disasterModal.add(makeActionButton("Kirim Armada Damkar!", greenBtn, Color.WHITE) {
+        }).width(205f * density).height(32f * density).padBottom(6f * density).row()
+        disasterModal.add(makeWhiteButton("Kirim Armada Damkar!", greenBtn) {
             onDispatchDamkar()
             disasterModal.isVisible = false
-        }).width(210f * density).height(34f * density).padBottom(6f * density).row()
-        disasterModal.add(makeActionButton("Tutup", badgeBg, Color.WHITE) {
+        }).width(205f * density).height(32f * density).padBottom(6f * density).row()
+        disasterModal.add(makeWhiteButton("Tutup", slateBtn) {
             disasterModal.isVisible = false
-        }).width(120f * density).height(30f * density)
+        }).width(110f * density).height(28f * density)
 
         val modalStack = Stack(budgetModal, settingsModal, disasterModal)
 
-        // BUILD TRAY & ZONE TRAY
+        // ==================== BUILD TRAY & ZONE TRAY ====================
         cardRow = Table()
         categoryRow = Table()
         zoneRow = Table()
@@ -266,7 +387,7 @@ class HudOverlay(
         cardScroll.setScrollingDisabled(false, true)
         cardScroll.setFadeScrollBars(false)
         buildTray.add(categoryRow).left().padBottom(4f * density).row()
-        buildTray.add(cardScroll).growX().height(84f * density)
+        buildTray.add(cardScroll).growX().height(80f * density)
         buildTray.isVisible = (activeTool == ToolMode.BUILD)
 
         zoneTray = Table()
@@ -277,16 +398,16 @@ class HudOverlay(
 
         val trayContainer = Stack(buildTray, zoneTray)
 
-        // BOTTOM DOCK
+        // ==================== BOTTOM DOCK ====================
         val dockPanel = Table()
         dockPanel.background = mainPanelBg
-        dockPanel.pad(4f * density, 8f * density, 4f * density, 8f * density)
+        dockPanel.pad(5f * density, 8f * density, 5f * density, 8f * density)
         dockPanel.add(toolRow)
 
         root.add(topBar).growX().top().row()
-        root.add(midInfo).growX().padTop(3f * density).row()
+        root.add(midInfo).growX().padTop(2f * density).row()
         root.add(modalStack).center().expandY().row()
-        root.add(trayContainer).growX().padBottom(5f * density).row()
+        root.add(trayContainer).growX().padBottom(4f * density).row()
         root.add(dockPanel).center()
 
         stage.addActor(root)
@@ -294,8 +415,24 @@ class HudOverlay(
         rebuildCategories(textMain)
         rebuildBuildingCards(textMain)
         rebuildZoneButtons()
-        rebuildTools(textMain)
+        rebuildTools()
         refreshStatus()
+    }
+
+    private fun makeCircleAction(circleBg: String, iconName: String, caption: Label, onClick: () -> Unit): Table {
+        val wrap = Table()
+        val circleBtn = Table()
+        circleBtn.background = texDrawable(circleBg)
+        val ico = Image(texDrawable(iconName))
+        ico.setScaling(Scaling.fit)
+        circleBtn.add(ico).size(20f * density)
+        circleBtn.addListener(object : ClickListener() {
+            override fun clicked(event: InputEvent?, x: Float, y: Float) = onClick()
+        })
+        caption.setAlignment(Align.center)
+        wrap.add(circleBtn).size(34f * density).row()
+        wrap.add(caption).padTop(1f * density)
+        return wrap
     }
 
     private fun toggleModal(target: Table) {
@@ -306,29 +443,29 @@ class HudOverlay(
         target.isVisible = show
     }
 
-    private fun refreshBudgetModal(bg: NinePatchDrawable, greenBtn: NinePatchDrawable, orangeBtn: NinePatchDrawable, textMain: Color) {
+    private fun refreshBudgetModal(greenBtn: NinePatchDrawable, orangeBtn: NinePatchDrawable, textMain: Color) {
         budgetBody.clearChildren()
-        budgetBody.add(Label("KEUANGAN & PAJAK (${city.getMonthName()} ${city.year})", Label.LabelStyle(fontNormal, textMain))).colspan(3).padBottom(8f * density).row()
+        budgetBody.add(Label("KEUANGAN & PAJAK (${city.getMonthName()} ${city.year})", Label.LabelStyle(fontNormal, textMain))).colspan(2).padBottom(6f * density).row()
 
         fun addTaxRow(title: String, getVal: () -> Int, setVal: (Int) -> Unit) {
             budgetBody.add(Label(title, Label.LabelStyle(fontSmall, textMain))).left().padRight(10f * density)
             val valLbl = Label("${getVal()}%", Label.LabelStyle(fontNormal, textMain))
-            val btnMinus = makeActionButton("-", orangeBtn, Color.WHITE) {
+            val btnMinus = makeWhiteButton("-", orangeBtn) {
                 setVal((getVal() - 1).coerceAtLeast(5))
                 city.recalculateStats()
                 valLbl.setText("${getVal()}%")
                 refreshStatus()
             }
-            val btnPlus = makeActionButton("+", greenBtn, Color.WHITE) {
+            val btnPlus = makeWhiteButton("+", greenBtn) {
                 setVal((getVal() + 1).coerceAtMost(15))
                 city.recalculateStats()
                 valLbl.setText("${getVal()}%")
                 refreshStatus()
             }
             val ctrl = Table()
-            ctrl.add(btnMinus).size(30f * density, 26f * density).padRight(6f * density)
-            ctrl.add(valLbl).width(38f * density)
-            ctrl.add(btnPlus).size(30f * density, 26f * density).padLeft(6f * density)
+            ctrl.add(btnMinus).size(28f * density, 24f * density).padRight(5f * density)
+            ctrl.add(valLbl).width(34f * density)
+            ctrl.add(btnPlus).size(28f * density, 24f * density).padLeft(5f * density)
             budgetBody.add(ctrl).right().padBottom(4f * density).row()
         }
 
@@ -336,22 +473,22 @@ class HudOverlay(
         addTaxRow("Pajak Niaga (C)", { city.taxC }, { city.taxC = it })
         addTaxRow("Pajak Industri (I)", { city.taxI }, { city.taxI = it })
 
-        budgetBody.add(Label("Pemasukan: +\$${city.lastTaxIncome}  |  Perawatan: -\$${city.lastUpkeepCost}", Label.LabelStyle(fontSmall, textMain))).colspan(2).padTop(6f * density).row()
-        budgetBody.add(Label("Laba Bersih / Bulan: \$${city.lastNetIncome}  |  Bahagia: ${city.happiness}%", Label.LabelStyle(fontNormal, textMain))).colspan(2).padBottom(8f * density).row()
-        budgetBody.add(makeActionButton("Tutup", orangeBtn, Color.WHITE) { budgetModal.isVisible = false }).colspan(2).height(30f * density).width(120f * density)
+        budgetBody.add(Label("Masuk: +\$${city.lastTaxIncome}  |  Rawat: -\$${city.lastUpkeepCost}", Label.LabelStyle(fontSmall, textMain))).colspan(2).padTop(4f * density).row()
+        budgetBody.add(Label("Laba / Bulan: \$${city.lastNetIncome}  |  Bahagia: ${city.happiness}%", Label.LabelStyle(fontNormal, textMain))).colspan(2).padBottom(6f * density).row()
+        budgetBody.add(makeWhiteButton("Tutup", orangeBtn) { budgetModal.isVisible = false }).colspan(2).height(28f * density).width(110f * density)
     }
 
     private fun refreshSettingsBody(textMain: Color, greenBtn: NinePatchDrawable, orangeBtn: NinePatchDrawable, blueBtn: NinePatchDrawable, redBtn: NinePatchDrawable) {
         settingsBody.clearChildren()
 
         fun addSettingRow(label: String, value: String, btnBg: NinePatchDrawable, onClick: () -> Unit) {
-            settingsBody.add(Label(label, Label.LabelStyle(fontSmall, textMain))).left().expandX().padBottom(5f * density)
-            settingsBody.add(makeActionButton(value, btnBg, Color.WHITE) {
+            settingsBody.add(Label(label, Label.LabelStyle(fontSmall, textMain))).left().expandX().padBottom(4f * density)
+            settingsBody.add(makeWhiteButton(value, btnBg) {
                 onClick()
                 settings.save()
                 onSettingsChanged()
                 refreshSettingsBody(textMain, greenBtn, orangeBtn, blueBtn, redBtn)
-            }).width(140f * density).height(28f * density).padBottom(5f * density).row()
+            }).width(134f * density).height(26f * density).padBottom(4f * density).row()
         }
 
         when (activeSettingsTab) {
@@ -363,10 +500,10 @@ class HudOverlay(
                 addSettingRow("Grid Peta", if (settings.showGrid) "Aktif" else "Mati", if (settings.showGrid) greenBtn else orangeBtn) {
                     settings.showGrid = !settings.showGrid
                 }
-                addSettingRow("Hemat Baterai (30 FPS)", if (settings.batterySaver) "Aktif" else "60 FPS", if (settings.batterySaver) greenBtn else blueBtn) {
+                addSettingRow("Hemat Baterai", if (settings.batterySaver) "30 FPS" else "60 FPS", if (settings.batterySaver) greenBtn else blueBtn) {
                     settings.batterySaver = !settings.batterySaver
                 }
-                addSettingRow("Kepadatan Lalu Lintas", settings.trafficDensity.label, orangeBtn) {
+                addSettingRow("Lalu Lintas", settings.trafficDensity.label, orangeBtn) {
                     val v = TrafficDensity.values()
                     settings.trafficDensity = v[(settings.trafficDensity.ordinal + 1) % v.size]
                 }
@@ -383,7 +520,7 @@ class HudOverlay(
                 }
                 addSettingRow("Grafik RCI", if (settings.showRciGraph) "Tampil" else "Sembunyi", if (settings.showRciGraph) greenBtn else orangeBtn) {
                     settings.showRciGraph = !settings.showRciGraph
-                    rciLabel.isVisible = settings.showRciGraph
+                    rciBarBox.isVisible = settings.showRciGraph
                 }
                 addSettingRow("Tampilkan FPS", if (settings.showFps) "Aktif" else "Mati", if (settings.showFps) greenBtn else orangeBtn) {
                     settings.showFps = !settings.showFps
@@ -438,18 +575,16 @@ class HudOverlay(
         else -> "4x"
     }
 
-    private fun makeBoxDrawable(fill: Color, border: Color, borderPx: Int): NinePatchDrawable {
-        val sz = 16
-        val pm = Pixmap(sz, sz, Pixmap.Format.RGBA8888)
-        pm.setColor(border)
-        pm.fill()
-        pm.setColor(fill)
-        pm.fillRectangle(borderPx, borderPx, sz - borderPx * 2, sz - borderPx * 2)
-        val tex = Texture(pm)
-        tex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
-        pm.dispose()
-        generatedTextures.add(tex)
-        return NinePatchDrawable(NinePatch(tex, borderPx + 1, borderPx + 1, borderPx + 1, borderPx + 1))
+    private fun makeWhiteButton(text: String, bg: NinePatchDrawable, onClick: () -> Unit): TextButton {
+        val style = TextButton.TextButtonStyle()
+        style.up = bg; style.down = bg
+        style.font = fontBtnWhite; style.fontColor = Color.WHITE
+        val btn = TextButton(text, style)
+        btn.pad(2f * density, 7f * density, 2f * density, 7f * density)
+        btn.addListener(object : ClickListener() {
+            override fun clicked(event: InputEvent?, x: Float, y: Float) = onClick()
+        })
+        return btn
     }
 
     private fun makeActionButton(text: String, bg: NinePatchDrawable, txtColor: Color, onClick: () -> Unit): TextButton {
@@ -457,7 +592,7 @@ class HudOverlay(
         style.up = bg; style.down = bg
         style.font = fontSmall; style.fontColor = txtColor
         val btn = TextButton(text, style)
-        btn.pad(3f, 8f, 3f, 8f)
+        btn.pad(2f * density, 7f * density, 2f * density, 7f * density)
         btn.addListener(object : ClickListener() {
             override fun clicked(event: InputEvent?, x: Float, y: Float) = onClick()
         })
@@ -466,18 +601,22 @@ class HudOverlay(
 
     private fun rebuildCategories(textMain: Color) {
         categoryRow.clearChildren()
-        val activeBg = makeBoxDrawable(Color(0.24f, 0.66f, 0.32f, 1f), Color(0.14f, 0.34f, 0.16f, 1f), 2)
-        val idleBg = makeBoxDrawable(
-            if (settings.darkMode) Color(0.20f, 0.24f, 0.32f, 1f) else Color(0.94f, 0.89f, 0.78f, 1f),
-            if (settings.darkMode) Color(0.38f, 0.46f, 0.60f, 1f) else Color(0.45f, 0.32f, 0.20f, 1f),
-            2
-        )
+        val activeBg = patch("tab_active", 12)
+        val idleBg = patch(if (settings.darkMode) "tab_idle_dark" else "tab_idle_light", 12)
         for (cat in BuildingCategory.values()) {
             val isSel = cat == activeCategory
-            val btn = makeActionButton(cat.label, if (isSel) activeBg else idleBg, if (isSel) Color.WHITE else textMain) {
-                activeCategory = cat
-                rebuildCategories(textMain)
-                rebuildBuildingCards(textMain)
+            val btn = if (isSel) {
+                makeWhiteButton(cat.label, activeBg) {
+                    activeCategory = cat
+                    rebuildCategories(textMain)
+                    rebuildBuildingCards(textMain)
+                }
+            } else {
+                makeActionButton(cat.label, idleBg, textMain) {
+                    activeCategory = cat
+                    rebuildCategories(textMain)
+                    rebuildBuildingCards(textMain)
+                }
             }
             categoryRow.add(btn).height(24f * density).padRight(4f * density)
         }
@@ -485,32 +624,28 @@ class HudOverlay(
 
     private fun rebuildBuildingCards(textMain: Color) {
         cardRow.clearChildren()
-        val selBg = makeBoxDrawable(
-            if (settings.darkMode) Color(0.30f, 0.42f, 0.26f, 1f) else Color(1.0f, 0.93f, 0.66f, 1f),
-            Color(0.86f, 0.44f, 0.12f, 1f),
-            3
-        )
-        val normalBg = makeBoxDrawable(
-            if (settings.darkMode) Color(0.18f, 0.22f, 0.30f, 1f) else Color(0.99f, 0.97f, 0.92f, 1f),
-            if (settings.darkMode) Color(0.36f, 0.44f, 0.56f, 1f) else Color(0.50f, 0.36f, 0.24f, 1f),
-            2
-        )
+        val selBg = patch(if (settings.darkMode) "card_dark_sel" else "card_light_sel", 12)
+        val normalBg = patch(if (settings.darkMode) "card_dark" else "card_light", 12)
 
         for (def in BuildingCatalog.byCategory(activeCategory)) {
             val isSel = def.id == selectedBuilding.id && activeTool == ToolMode.BUILD
             val card = Table()
             card.background = if (isSel) selBg else normalBg
-            card.pad(3f * density)
+            card.pad(4f * density, 5f * density, 4f * density, 5f * density)
 
-            val priceText = if (city.sandboxMode) "${def.fw}x${def.fh}" else "\$${def.cost}"
-            val priceLbl = Label(priceText, Label.LabelStyle(fontSmall, Color(0.88f, 0.58f, 0.14f, 1f)))
-            card.add(priceLbl).right().row()
+            val topRow = Table()
+            val priceText = if (city.sandboxMode) "${def.fw}x${def.fh}" else "${def.cost}"
+            if (!city.sandboxMode) {
+                topRow.add(makeIcon("ico_coin", 10f)).size(10f * density).padRight(2f * density)
+            }
+            topRow.add(Label(priceText, Label.LabelStyle(fontSmall, Color(0.80f, 0.46f, 0.06f, 1f))))
+            card.add(topRow).right().row()
 
             val tex = renderer.getBuildingTexture(def)
             if (tex != null) {
                 val img = Image(TextureRegionDrawable(TextureRegion(tex)))
                 img.setScaling(Scaling.fit)
-                card.add(img).size(50f * density, 42f * density).pad(1f).row()
+                card.add(img).size(48f * density, 40f * density).pad(1f).row()
             }
             val nameLbl = Label(def.name, Label.LabelStyle(fontSmall, textMain))
             nameLbl.setAlignment(Align.center)
@@ -523,56 +658,54 @@ class HudOverlay(
                     buildTray.isVisible = true
                     zoneTray.isVisible = false
                     rebuildBuildingCards(textMain)
-                    rebuildTools(textMain)
+                    rebuildTools()
                 }
             })
-            cardRow.add(card).width(84f * density).height(78f * density).padRight(5f * density)
+            cardRow.add(card).width(84f * density).height(76f * density).padRight(5f * density)
         }
     }
 
     private fun rebuildZoneButtons() {
         zoneRow.clearChildren()
         val zoneBtns = listOf(
-            ZoneKind.RESIDENTIAL to Color(0.24f, 0.72f, 0.34f, 1f),
-            ZoneKind.COMMERCIAL to Color(0.24f, 0.54f, 0.88f, 1f),
-            ZoneKind.INDUSTRIAL to Color(0.86f, 0.68f, 0.16f, 1f),
-            ZoneKind.NONE to Color(0.68f, 0.28f, 0.26f, 1f)
+            ZoneKind.RESIDENTIAL to "btn_green",
+            ZoneKind.COMMERCIAL to "btn_blue",
+            ZoneKind.INDUSTRIAL to "btn_yellow",
+            ZoneKind.NONE to "btn_red"
         )
-        for ((zk, col) in zoneBtns) {
+        for ((zk, bname) in zoneBtns) {
             val isSel = zk == selectedZone
-            val bg = makeBoxDrawable(col, if (isSel) Color.WHITE else Color(0.18f, 0.12f, 0.08f, 1f), if (isSel) 3 else 2)
+            val bg = patch(if (isSel) "${bname}_sel" else bname)
             val label = if (zk == ZoneKind.NONE) "Hapus Zona" else zk.label
-            val btn = makeActionButton(label, bg, Color.WHITE) {
+            val btn = makeWhiteButton(label, bg) {
                 selectedZone = zk
                 rebuildZoneButtons()
             }
-            zoneRow.add(btn).height(34f * density).padRight(6f * density)
+            zoneRow.add(btn).height(30f * density).padRight(5f * density)
         }
     }
 
-    private fun rebuildTools(textMain: Color) {
+    private fun rebuildTools() {
         toolRow.clearChildren()
-        val colors = mapOf(
-            ToolMode.BUILD to Color(0.24f, 0.68f, 0.34f, 1f),
-            ToolMode.ZONE to Color(0.18f, 0.62f, 0.56f, 1f),
-            ToolMode.ROAD to Color(0.28f, 0.56f, 0.86f, 1f),
-            ToolMode.RAIL to Color(0.60f, 0.44f, 0.28f, 1f),
-            ToolMode.INFO to Color(0.90f, 0.70f, 0.20f, 1f),
-            ToolMode.ERASE to Color(0.84f, 0.30f, 0.28f, 1f)
-        )
         for (tool in ToolMode.values()) {
             val isSel = tool == activeTool
-            val baseCol = colors[tool] ?: Color.GRAY
-            val fill = if (isSel) baseCol else Color(baseCol.r * 0.55f + 0.32f, baseCol.g * 0.55f + 0.32f, baseCol.b * 0.55f + 0.32f, 1f)
-            val border = if (isSel) Color.WHITE else Color(0.28f, 0.20f, 0.14f, 1f)
-            val bg = makeBoxDrawable(fill, border, if (isSel) 3 else 2)
-            val btn = makeActionButton(tool.label, bg, if (isSel) Color.WHITE else textMain) {
-                activeTool = tool
-                buildTray.isVisible = (tool == ToolMode.BUILD)
-                zoneTray.isVisible = (tool == ToolMode.ZONE)
-                rebuildTools(textMain)
-            }
-            toolRow.add(btn).width(70f * density).height(34f * density).padRight(4f * density)
+            val bgName = if (isSel) "${tool.btnBase}_sel" else tool.btnBase
+            val btn = Table()
+            btn.background = patch(bgName)
+            btn.pad(3f * density, 7f * density, 4f * density, 7f * density)
+            val ico = Image(texDrawable(tool.iconName))
+            ico.setScaling(Scaling.fit)
+            btn.add(ico).size(16f * density).padRight(4f * density)
+            btn.add(Label(tool.label, Label.LabelStyle(fontBtnWhite, Color.WHITE)))
+            btn.addListener(object : ClickListener() {
+                override fun clicked(event: InputEvent?, x: Float, y: Float) {
+                    activeTool = tool
+                    buildTray.isVisible = (tool == ToolMode.BUILD)
+                    zoneTray.isVisible = (tool == ToolMode.ZONE)
+                    rebuildTools()
+                }
+            })
+            toolRow.add(btn).height(34f * density).padRight(5f * density)
         }
     }
 
@@ -586,8 +719,18 @@ class HudOverlay(
         val money = if (city.sandboxMode) "Gratis" else "\$${city.coins}"
         val pSign = if (city.powerNet >= 0) "+${city.powerNet}" else "${city.powerNet}"
         val wSign = if (city.waterNet >= 0) "+${city.waterNet}" else "${city.waterNet}"
-        statusLabel.setText("${city.cityName} (${city.getCityRank()}) | Warga ${city.population} | ${city.happiness}% | $money | E:$pSign W:$wSign | ${city.getMonthName()} ${city.year}")
-        rciLabel.setText("R:${city.demandR} C:${city.demandC} I:${city.demandI}")
+        cityLineLabel.setText("${city.cityName} (${city.getCityRank()}) • ${city.getMonthName()} ${city.year}")
+        popLabel.setText("${city.population}")
+        happyLabel.setText("${city.happiness}%")
+        coinLabel.setText(money)
+        powerLabel.setText(pSign)
+        waterLabel.setText(wSign)
+
+        fun barH(demand: Int): Float = (4f + ((demand + 100f) / 200f) * 16f) * density
+        rciBarBox.getCell(rBarImg)?.height(barH(city.demandR))
+        rciBarBox.getCell(cBarImg)?.height(barH(city.demandC))
+        rciBarBox.getCell(iBarImg)?.height(barH(city.demandI))
+        rciBarBox.invalidateHierarchy()
     }
 
     fun updateAndDraw(dt: Float) {
@@ -608,6 +751,7 @@ class HudOverlay(
 
     fun dispose() {
         stage.dispose()
-        disposeUiResources()
+        disposeDynamicUi()
+        uiTextures.values.forEach { it.dispose() }
     }
 }
