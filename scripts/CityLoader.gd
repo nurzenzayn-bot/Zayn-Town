@@ -1068,8 +1068,8 @@ func _try_erase_at(gx: int, gy: int) -> void:
 		_recalc_stats()
 		_rebuild_world_meshes(false)
 		if _sfx != null:
-		_sfx.play_sfx("erase")
-	_show_toast("%s dihapus" % bname)
+			_sfx.play_sfx("erase")
+		_show_toast("%s dihapus" % bname)
 		return
 
 	var removed := false
@@ -1194,7 +1194,7 @@ func _update_hud_stats() -> void:
 	if _lbl_water != null:
 		_lbl_water.text = "%s%d" % ["+" if wt >= 0 else "", wt]
 		_lbl_water.add_theme_color_override("font_color", Color("#dc2626") if wt < 0 else Color("#0369a1"))
-		if _btn_freebuild != null:
+	if _btn_freebuild != null:
 		_btn_freebuild.text = "Mode: Gratis" if free_build else "Mode: Ekonomi"
 	if _btn_mapsize != null:
 		_btn_mapsize.text = "Peta: %dx%d (+Perbesar)" % [_grid_size, _grid_size]
