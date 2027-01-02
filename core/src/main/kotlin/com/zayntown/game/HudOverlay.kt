@@ -52,7 +52,7 @@ class HudOverlay(
     private val categoryRow = Table()
     private val toolRow = Table()
     private val buildTray: Table
-    private val worldMenuPanel: Table
+    private val worldMenuPanel = Table()
 
     private var bannerTimer = 0f
 
@@ -121,7 +121,6 @@ class HudOverlay(
         bannerLabel.isVisible = false
 
         // WORLD MENU POPUP
-        worldMenuPanel = Table()
         worldMenuPanel.background = creamPanel
         worldMenuPanel.pad(12f * density)
         worldMenuPanel.isVisible = false
