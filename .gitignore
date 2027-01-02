@@ -1,19 +1,10 @@
-# Godot 4+ specific ignores
-.godot/
-/android/
-
-# Exported binaries and builds
-/build/
-*.apk
-*.aab
-*.exe
-*.pck
-*.zip
-
-# Signing keys (never commit!)
+.gradle/
+build/
+dist/
+android/libs/
+local.properties
+*.iml
+.idea/
+.DS_Store
 *.jks
 *.keystore
-
-# OS files
-.DS_Store
-Thumbs.db

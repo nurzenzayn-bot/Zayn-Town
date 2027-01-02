@@ -1,15 +1,13 @@
 <div align="center">
 
-<img src="icon.png" alt="Zayn Town Icon" width="120" />
-
 # 🚆 Zayn Town
 
-**Bangun & jelajahi kota stasiun 3D impianmu di PC maupun Android.**
+**Bangun & kelola kota stasiun pixel-art Nusantara impianmu di Android.**
 
-[![Build](https://github.com/nurzenzayn-bot/Zayn-Town/actions/workflows/godot-ci.yml/badge.svg)](https://github.com/nurzenzayn-bot/Zayn-Town/actions/workflows/godot-ci.yml)
-[![Release](https://img.shields.io/github/v/release/nurzenzayn-bot/Zayn-Town?include_prereleases&label=Download&color=2ea44f)](https://github.com/nurzenzayn-bot/Zayn-Town/releases)
-![Engine](https://img.shields.io/badge/Engine-Godot%204-478cbf?logo=godotengine&logoColor=white)
-![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20%7C%20Linux-ff7043)
+[![Build](https://github.com/nurzenzayn-bot/Zayn-Town/actions/workflows/build-apk.yml/badge.svg)](https://github.com/nurzenzayn-bot/Zayn-Town/actions/workflows/build-apk.yml)
+[![Release](https://img.shields.io/github/v/release/nurzenzayn-bot/Zayn-Town?label=Download&color=2ea44f)](https://github.com/nurzenzayn-bot/Zayn-Town/releases/latest)
+![Engine](https://img.shields.io/badge/Engine-libGDX%20%7C%20Kotlin-e74c3c)
+![Platform](https://img.shields.io/badge/Platform-Android-3ddc84?logo=android&logoColor=white)
 
 </div>
 
@@ -17,38 +15,24 @@
 
 ## ✨ Tentang Game
 
-**Zayn Town** adalah game simulasi kota stasiun 3D bergaya ringan yang menghadirkan suasana kota kereta api lengkap dengan jalur rel, sungai, jembatan, bangunan bertingkat, serta mode siang dan malam.
-
-Dirancang agar tetap mulus dijalankan di berbagai perangkat — baik **PC** maupun **Android** — dengan kontrol yang intuitif dan pembaruan otomatis langsung dari dalam game.
+**Zayn Town** kini hadir dengan perombakan total **TheoTown Pixel-Art Nusantara Edition** — ringan, tajam, dan seru dimainkan langsung di Android dengan nuansa kota khas Indonesia lengkap dengan **KRL Commuter Line**.
 
 ---
 
 ## 🎮 Fitur Unggulan
 
-- 🏙️ **Kota Stasiun 3D** — Tata letak kota lengkap dengan jalan, sungai, jembatan, pepohonan, dan beragam bangunan.
-- 🚄 **Kereta 3 Gerbong Otomatis** — Melaju mulus di jalur utama dan berhenti otomatis di stasiun.
-- 🎥 **Mode Tur Kereta** — Nikmati perjalanan berkeliling kota langsung dari sudut pandang kereta.
-- 🌙 **Mode Siang & Malam** — Ganti suasana kota kapan saja dengan satu klik.
-- 📂 **Impor Kota Instan** — Muat desain kota buatanmu sendiri langsung ke tampilan 3D.
-- 🔄 **In-App Update** — Cek dan unduh pembaruan terbaru langsung dari dalam game tanpa ribet.
-- 📱 **Ringan & Multiplatform** — Nyaman dimainkan dengan mouse/keyboard maupun layar sentuh.
+- 🏙️ **2D Isometric Pixel-Art Tajam** — 24+ bangunan khas Nusantara seperti Stasiun KRL, Masjid Agung, Ruko Niaga, Pasar, Warteg, Angkringan, Minimarket, SPBU, Monas, Candi, Stadion GBK, dan banyak lagi.
+- 🛣️ **Jalan & Rel Otomatis** — Tikungan, pertigaan, perempatan zebra cross, jembatan sungai, hingga perlintasan sebidang KRL.
+- 🚄 **Kota yang Hidup** — Mobil 2 lajur kiri, pejalan kaki di trotoar, dan KRL yang berhenti di stasiun menghasilkan koin.
+- 🧭 **Putar Peta 4 Arah** — Putar sudut pandang 90° dengan mudah untuk menata setiap sudut kota.
+- 💾 **Auto-Save & Mode Sandbox / Ekonomi** — Main bebas membangun atau kelola keuangan kotamu sendiri.
+- 🔄 **Cek Update OTA** — Notifikasi & unduh APK versi terbaru langsung dari dalam game.
 
 ---
 
 ## ⬇️ Download
 
-Unduh versi terbaru untuk perangkatmu di halaman **[Releases](https://github.com/nurzenzayn-bot/Zayn-Town/releases)**:
-
-- 🤖 **Android** — APK Release siap instal
-- 🪟 **Windows** — Build PC siap main
-- 🐧 **Linux** — Build native x86_64
-
----
-
-## 🕹️ Kontrol Singkat
-
-- 💻 **PC:** Drag kiri / `WASD` untuk geser • Drag kanan / `Q`/`E` untuk putar • Scroll untuk zoom
-- 📱 **Android:** Geser 1 jari untuk berpindah • Cubit 2 jari untuk zoom
+Unduh APK Release terbaru di halaman **[Releases](https://github.com/nurzenzayn-bot/Zayn-Town/releases/latest)**.
 
 ---
 
